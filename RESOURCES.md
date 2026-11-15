@@ -125,3 +125,9 @@ Status key: ✅ used in the app · 🔎 found, not mined yet · 🚫 blocked/unu
 - Not found: "visit" (leta is letter), "advice", "help each other".
 - Audio: 22 new native-speaker clips (7 from Lingua Libre, 15 from the Nkọwa okwu dataset); 684 items now have audio.
 
+### 2026-11-15 (Day 5 of 10): research only, no curriculum change
+- The inbox was empty and there were no parent answers yet. Researched the next two Section 6 gaps, `imagine` and `repairs`.
+- About 20 Nkọwa okwu checks (https://nkowaokwu.com). The findings are in `sources/research-2026-11-15.md`: ọ bụrụ na (if), jì aka (hope), olìlàanya (hope), kwesị (supposed to), mébì (spoil), mézí (repair), kụwa (break), nyéghàchí (give back), mkpesa (complaint). Most come with example sentences.
+- Not found: "would", "imagine", "refund", "complain" (verb). igboguide.org (grammar) was seen only in search results, so it counts as a single source 🔎.
+- The time limit was reached because the research step ran long, so no lessons were added. The next run should build `imagine` and `repairs` from this file.
+
