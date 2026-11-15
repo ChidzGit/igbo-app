@@ -272,7 +272,24 @@
     return r;
   }
   const enKey = (en) => enParts(en).slice().sort().join("|");
-  const enOverlap = (a, b) => { const pb = enParts(b.en); return enParts(a.en).some((x) => pb.includes(x)); };
+  // Meanings to compare: brackets removed AND kept, no leading "to " ("Thank you" / "Thank you (very much)", "give" / "to give").
+  const enForms = memo((en) => { const split = (t) => t.split(/[\/;]/).map((x) => enNorm(x).replace(/^to /, "")).filter(Boolean); return [...new Set(split(en.replace(/\([^)]*\)/g, " ")).concat(split(en.replace(/[()]/g, " "))))]; });
+  const inWords = (x, y) => (" " + x + " ").includes(" " + y + " ");
+  // Two items overlap when a meaning is the same, or one holds the other as 2+ whole words ("thank you" in "thank you very much").
+  const enOverlap = (a, b) => { const fb = enForms(b.en); return enForms(a.en).some((x) => fb.some((y) => x === y || (y.includes(" ") && inWords(x, y)) || (x.includes(" ") && inWords(y, x)))); };
+  // Numbers as digits or words ("500" / "Five hundred naira") for the same-answer check.
+  const UNITS = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(" "), TENS = "_ _ twenty thirty forty fifty sixty seventy eighty ninety".split(" ");
+  function wordsNum(en) {
+    let tot = 0, cur = 0, any = false;
+    for (const t of enNorm(en).split(" ")) {
+      const u = UNITS.indexOf(t), d = TENS.indexOf(t);
+      if (u >= 0) cur += u; else if (d >= 2) cur += d * 10; else if (t === "hundred") cur = (cur || 1) * 100; else if (t === "thousand") { tot += (cur || 1) * 1000; cur = 0; } else if (t !== "and" || !any) break;
+      if (t !== "and") any = true;
+    }
+    return any ? tot + cur : null;
+  }
+  const nvCache = new Map();
+  const numVal = (it) => { let v = nvCache.get(it); if (v === undefined) { v = numOf(it); if (v === null) v = wordsNum(it.en); nvCache.set(it, v); } return v; };
   let enKeyIndex = null;
   function sameEnItems(it) {
     if (!enKeyIndex) { enKeyIndex = new Map(); ALL_ITEMS().forEach((p) => { if (p._ctx.les.type === "letters") return; const k = enKey(p.en); if (!enKeyIndex.has(k)) enKeyIndex.set(k, []); enKeyIndex.get(k).push(p); }); }
@@ -292,6 +309,23 @@
   }
   const wordCount = (s) => String(s).trim().split(/\s+/).filter(Boolean).length;
   const cleanTok = (t) => String(t).normalize("NFC").toLowerCase().replace(/[.,!?;:…"“”]+$/u, "").replace(/^["“”]+/u, "");
+  // "Taught" words: a word counts once a single-word or two-word item holds it (in this lesson or an earlier one in path order), or it is basic grammar.
+  const GRAMMAR = new Set(["m", "gị", "ya", "anyị", "unu", "ha", "bụ", "dị", "nọ", "na", "n'", "a", "ahụ", "ka"].map(strictKey));
+  const lessonPos = new Map(), firstTaught = new Map(); // lesson -> place in the path; word -> place of the first lesson that teaches it
+  (() => {
+    const byId = {}, seen = new Set(), order = [];
+    C.sections.forEach((s) => { byId[s.id] = s; });
+    (Array.isArray(C.stages) ? C.stages : []).forEach((st) => (st.units || []).forEach((id) => { if (byId[id] && !seen.has(id)) { seen.add(id); order.push(byId[id]); } }));
+    C.sections.forEach((s) => { if (!seen.has(s.id) && !s.reference) order.push(s); });
+    order.forEach((s) => s.lessons.forEach((l) => {
+      const at = lessonPos.size; lessonPos.set(l, at);
+      l.items.forEach((it) => { if (wordCount(it.ig) <= 2) it.ig.split(/\s+/).forEach((w) => { const k = strictKey(w); if (k && !firstTaught.has(k)) firstTaught.set(k, at); }); });
+    }));
+  })();
+  const posOf = (les) => lessonPos.has(les) ? lessonPos.get(les) : Infinity; // reference lessons are off the path: everything counts
+  const taughtBy = (w, at) => GRAMMAR.has(w) || (firstTaught.has(w) && firstTaught.get(w) <= at);
+  // How many words of `it` are not taught yet at lesson `les` (0 = every word is known).
+  const untaught = (it, les) => lessonPos.has(les) ? it.ig.split(/\s+/).map(strictKey).filter((w) => w && !taughtBy(w, lessonPos.get(les))).length : 0;
   function editSim(a, b) {
     if (!a.length || !b.length) return 0;
     let prev = new Uint16Array(b.length + 1), cur = new Uint16Array(b.length + 1); // two reused rows: this runs ~1000x per question
@@ -352,12 +386,12 @@
     // (e.g. "Ọ dị mma" appears in two lessons with slightly different glosses), nor one
     // that is an accepted alternative answer, nor two options with the same text.
     const answers = new Set([item.ig, ...(item.alt || [])].map(shown));
-    const ctx = item._ctx || {}, kind = kindOf(item), isLetter = kind === "letter", num = numOf(item);
+    const ctx = item._ctx || {}, kind = kindOf(item), isLetter = kind === "letter", num = numOf(item), nv = numVal(item);
     const scored = [];
     for (const p of ALL_ITEMS()) {
       if (p === item || shown(p.ig) === shown(item.ig) || shown(p.en) === shown(item.en)) continue;
       if ([p.ig, ...(p.alt || [])].some((a) => answers.has(shown(a)))) continue;
-      if (!isLetter && enOverlap(item, p)) continue; // same English meaning = also a right answer
+      if (!isLetter && (enOverlap(item, p) || plain(p.ig) === plain(item.ig) || (nv !== null && numVal(p) === nv))) continue; // same meaning, a tone/dot twin or the same number = also a right answer
       const pk = kindOf(p), pc = p._ctx || {};
       if (isLetter !== (pk === "letter")) continue; // letters only against letters
       let s = 0;
@@ -379,6 +413,13 @@
     for (const { p } of scored) { const k = shown(p[field]); if (seen.has(k)) continue; seen.add(k); top.push(p); if (top.length >= Math.max(6, n)) break; }
     return pickRanked(top, n);
   }
+  // Listening decoys: taught items that sound clearly different (never a near-copy of the answer or a second right answer).
+  function listenDecoys(it, n) {
+    const at = posOf(it._ctx.les), a = plain(it.ig).replace(/ /g, ""), wc = wordCount(it.ig);
+    const c = ALL_ITEMS().filter((p) => p !== it && notLetters(p) && p._ctx.les.items.includes(p) && !p.ig.includes("…") && posOf(p._ctx.les) <= at && Math.abs(wordCount(p.ig) - wc) <= 1
+      && plain(p.ig) !== plain(it.ig) && !enOverlap(it, p) && editSim(a, plain(p.ig).replace(/ /g, "")) < 0.6);
+    return pickRanked(shuffle(c).sort((x, y) => (y._ctx.sec === it._ctx.sec) - (x._ctx.sec === it._ctx.sec)), n);
+  }
   // Word-bank decoys: real tokens from the curriculum that look like the sentence's own words.
   const tokenCtx = (() => {
     const m = new Map(); // token -> {les:Set, sec:Set}
@@ -390,12 +431,14 @@
     }));
     return m;
   })();
-  function bankDecoys(item, tokens, n) {
+  // strict (listening tiles): only taught words that do not look like a tile.
+  function bankDecoys(item, tokens, n, strict) {
     const own = new Set(tokens.map(shown)), ownPlain = new Set(tokens.map(plain)), ctx = item._ctx;
     const scored = [];
     for (const [t, c] of tokenCtx) {
       // never a dot/tone twin of a real tile (i/ị, o/ọ, n/ṅ, or same letters ignoring tones)
       if (own.has(shown(t)) || !shown(t) || ownPlain.has(plain(t))) continue;
+      if (strict && (!taughtBy(strictKey(t), posOf(ctx.les)) || tokens.some((w) => editSim(plain(w), plain(t)) >= 0.6))) continue;
       let best = 0;
       for (const w of tokens) {
         let s = 4 * editSim(plain(w), plain(t));
@@ -410,7 +453,7 @@
     for (const { t } of scored) { const k = plain(t); if (seen.has(k)) continue; seen.add(k); top.push(t); if (top.length >= 6) break; }
     return pickRanked(top, n);
   }
-  if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) window.__mmutaDebug = { distract, bankDecoys, items: ALL_ITEMS, get R() { return R; }, get S() { return S; }, buildLevel: (id, k) => { const x = findLesson(id); return buildLevel(x.sec, x.les, k); }, findLesson, startLevel: (id, k) => startLevel(findLesson(id), k) };
+  if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) window.__mmutaDebug = { distract, bankDecoys, items: ALL_ITEMS, get R() { return R; }, get S() { return S; }, buildLevel: (id, k) => { const x = findLesson(id); return buildLevel(x.sec, x.les, k); }, findLesson, startLevel: (id, k) => startLevel(findLesson(id), k), untaught, listenDecoys };
   function mk(type, item, sec, les) { return { type, item, lesson: les, letters: les.type === "letters" }; }
   const CAP = 15; // exercises in a fresh lesson, before re-queued mistakes
   const letterWord = (it) => { const w = String(it.ex || "").split(/\s+[—–-]\s+/)[0].trim(); return plain(w).startsWith(plain(it.ig)) ? w : ""; }; // only real example words that start with the letter
@@ -565,7 +608,9 @@
 
   EXT["listen-mc"] = {
     render(ex, c) {
-      const it = ex.item, opts = shuffle([it, ...distract(it, "ig", 5).filter((p) => plain(p.ig) !== plain(it.ig)).slice(0, 2)]).map((o) => o.ig);
+      const it = ex.item, bad = listenDecoys(it, 2);
+      if (bad.length < 2) bad.push(...distract(it, "ig", 5).filter((p) => !bad.includes(p)).slice(0, 2 - bad.length)); // tiny pools only
+      const opts = shuffle([it, ...bad]).map((o) => o.ig);
       R.state.correct = it.ig; R.state.solution = it.ig;
       return { body: `${c.head(INSTR["listen-mc"])}<div class="mi-prompt-word mi-listen">${listenOnly(it)}</div>${mcMarkup(opts, true)}`, foot: checkBtn(c.btn) + skipListen };
     },
@@ -574,7 +619,7 @@
   EXT["listen-tap"] = {
     render(ex, c) {
       const it = ex.item, toks = igToks(it);
-      return { body: bankMarkup(c, INSTR["listen-tap"], `<span class="mi-listen">${listenOnly(it)}</span>`, toks, bankDecoys(it, toks, Math.max(1, Math.min(2, 8 - toks.length))), " mi-ig"), foot: checkBtn(c.btn) + skipListen };
+      return { body: bankMarkup(c, INSTR["listen-tap"], `<span class="mi-listen">${listenOnly(it)}</span>`, toks, bankDecoys(it, toks, Math.max(1, Math.min(2, 8 - toks.length)), true), " mi-ig"), foot: checkBtn(c.btn) + skipListen };
     },
     bind(ex) { bindBank(igRight(ex.item), ex.item.ig); bindSkipListen(ex, "bank"); }
   };
@@ -638,16 +683,19 @@
   const SENT_TYPES = ["bank", "type", "fill-blank", "mc-ig2en", "mc-en2ig", "listen-tap", "listen-mc", "bank-en", "pattern", "speak"];
   const isSentEx = (e) => !!e.item && SENT_TYPES.includes(e.type) && isSent(e.item);
   // Sentences for a lesson, best first: its own (focus) -> earlier lessons of the unit -> learned items sharing a word with it -> previous unit / later lessons of the unit.
+  const lastSent = {}; // lesson id -> sentences of its latest level: the next level prefers others
   function sentencePool(sec, les, focus) {
-    const ok = (it) => isSent(it) && wordCount(it.ig) <= 8 && notLetters(it);
-    const order = (l) => shuffle(l.filter(ok)).sort((a, b) => !!a.unsure - !!b.unsure); // non-unsure first
+    // a sentence from another lesson (or from data/sentences.js) is only used when every word in it is already taught
+    const ok = (it) => isSent(it) && wordCount(it.ig) <= 8 && notLetters(it) && (les.items.includes(it) || !untaught(it, les));
+    const fresh = (l) => { const u = lastSent[les.id] || new Set(); return l.filter((x) => !u.has(x.ig)).concat(l.filter((x) => u.has(x.ig))); };
+    const order = (l) => fresh(shuffle(l.filter(ok)).sort((a, b) => !!a.unsure - !!b.unsure)); // non-unsure first
     const si = C.sections.indexOf(sec), at = sec.lessons.indexOf(les);
     const mine = new Set(les.items.flatMap((it) => it.ig.split(/\s+/).map(strictKey)));
     const shared = (it) => it.ig.split(/\s+/).filter((w) => mine.has(strictKey(w))).length;
     const learned = allLessons.flatMap((x) => x.les === les ? [] : itemsOf(x.les)).filter((it) => S.words[it._key] && shared(it));
     const prev = si > 0 ? C.sections[si - 1].lessons.flatMap(itemsOf) : [];
     const tiers = [les._sent || [], focus, sec.lessons.slice(0, at).flatMap(itemsOf), learned.sort((a, b) => shared(b) - shared(a)), prev.concat(sec.lessons.slice(at + 1).flatMap(itemsOf))];
-    return [...new Set(tiers.flatMap((t, k) => k === 3 ? t.filter(ok) : order(t)))];
+    return [...new Set(tiers.flatMap((t, k) => k === 3 ? fresh(t.filter(ok)) : order(t)))];
   }
   // Make sure the level has at least `need` sentence exercises: swap single-word extras for sentences (distinct first, then a 2nd type of the same one, never more than twice).
   function addSentences(body, hard, key, sec, les, focus, room) {
@@ -657,13 +705,13 @@
     const share = key === "recap" ? 0.6 : key === "build" ? 0.5 : 0, goal = () => Math.max(need, Math.ceil(share * all().length));
     if (!need || count() >= goal()) return;
     const pool = sentencePool(sec, les, focus), prefs = key === "recap" ? ["type", "bank", "fill-blank"] : key === "build" ? ["bank", "fill-blank", "type"] : ["bank", "fill-blank", "mc-ig2en"];
-    const uses = (it) => all().filter((e) => e.item === it);
+    const uses = (it) => all().filter((e) => e.item === it && e.type !== "new-word"); // the intro card of a new word is not a repeat
     const single = (e) => e.item && !e.hard && !e.prev && !isSentEx(e) && !["new-word", "intro", "speak", "match"].includes(e.type) && wordCount(e.item.ig) < 3;
     const dup = (e) => body.filter((x) => x.item === e.item).length > 1; // keep every word at least once
     let added = 0;
-    for (const pass of [0, 1]) for (const it of pool) {
+    for (const it of pool) {
       if (count() >= goal()) return;
-      if (uses(it).length > pass) continue;
+      if (uses(it).length) continue; // a sentence at most once per level
       const o = typeOpts(it), had = new Set(uses(it).map((e) => e.type));
       const types = (key !== "meet" && added % 2 && okListenTap(it) ? ["listen-tap"] : []).concat(prefs, "mc-ig2en", "mc-en2ig").filter((t) => (t.startsWith("mc") || o[t] || t === "listen-tap") && !had.has(t));
       if (!types.length) continue;
@@ -675,6 +723,20 @@
       if (v >= 0) body[v] = ex; else if (body.length < room) body.push(ex); else continue;
       added++;
     }
+  }
+  // A sentence at most once per level: a repeat is swapped for an unused sentence of the pool, else dropped (the first use stays) while the level keeps 10+ exercises.
+  function dedupeSentences(body, hard, pool) {
+    const seen = new Set(), can = (t, p) => t.startsWith("mc") || (t === "listen-tap" ? okListenTap(p) : t === "listen-mc" ? okListenMc(p) : t === "bank-en" ? okBankEn(p) : t === "speak" ? hasAudio(p) : typeOpts(p)[t]);
+    [body, hard].forEach((list) => {
+      for (let k = 0; k < list.length; k++) {
+        const e = list[k];
+        if (!isSentEx(e) || e.type === "pattern" || !seen.has(e.item)) { if (e.item && e.type !== "new-word") seen.add(e.item); continue; }
+        const used = new Set(body.concat(hard).filter((x) => x.type !== "new-word").map((x) => x.item)); let c = null, t = null; // same type if the pool allows it, else a plain sentence type
+        for (t of [e.type, ...(e.hard ? ["type", "bank"] : ["bank", "fill-blank", "mc-ig2en"])]) if ((c = pool.find((p) => !seen.has(p) && !used.has(p) && can(t, p)))) break;
+        if (c) { list[k] = Object.assign(mk(t, c, c._ctx.sec, c._ctx.les), e.hard ? { hard: true } : {}); seen.add(c); }
+        else if (body.length + hard.length > 10) list.splice(k--, 1);
+      }
+    });
   }
   function buildLevel(sec, les, key) {
     const keys = levelsFor(les), idx = Math.max(0, keys.indexOf(key)), g = groupsFor(les), items = les.items;
@@ -719,10 +781,11 @@
     const room = 12 - carry.length;
     let body = norm.slice(0, Math.max(0, room));
     if (S.speakOn && key !== "meet" && Math.random() < 0.25) { const c = body.filter((e) => e.item && e.type !== "new-word" && audioFor(e.item)); if (c.length) pick(c, 1)[0].type = "speak"; }
-    applyExtras(body, key, les, mkx); addSentences(body, hard, key, sec, les, focus, room);
+    applyExtras(body, key, les, mkx); addSentences(body, hard, key, sec, les, focus, room); dedupeSentences(body, hard, sentencePool(sec, les, focus));
     body = smooth(body);
     carry.forEach((it) => body.push(mkx(it.ig.includes("…") || !typeOpts(it).bank ? "mc-ig2en" : "bank", it, { prev: true })));
     const out = body.slice();
+    lastSent[les.id] = new Set(body.concat(hard).filter(isSentEx).map((e) => e.item.ig));
     const lastItem = body.length ? body[body.length - 1].item : null;
     if (hard.length > 1 && hard[0].item === lastItem) hard.push(hard.shift());
     if (key === "recap") { out.unshift({ type: "card", text: "Try the hardest exercises from this level!" }); hard.forEach((h) => out.push(h)); }
@@ -854,8 +917,8 @@
       body = `${head(INSTR.type)}
         <div class="mi-prompt-word">${enPromptHtml(it.en)}</div>
         <textarea class="mi-input mi-ig text-option" id="answer" placeholder="Type in Igbo…" aria-label="Your answer in Igbo" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
-        <div class="mi-keys" aria-label="Igbo letters">${["ị", "ọ", "ụ", "ṅ", "Ị", "Ọ", "Ụ", "'"].map((k) => `<button class="mi-key mi-ig text-option" data-k="${k}" aria-label="Insert ${k}">${k}</button>`).join("")}</div>
-        <p class="mi-input-hint text-caption mi-muted">Tone marks are optional. Dots under ị ọ ụ do matter!</p>`;
+        <p class="mi-input-hint text-caption mi-muted">Use your keyboard; tap a key below for ị ọ ụ ṅ</p>
+        <div class="mi-keys" aria-label="Igbo letters">${["ị", "ọ", "ụ", "ṅ", "Ị", "Ọ", "Ụ", "'"].map((k) => `<button class="mi-key mi-ig text-option" data-k="${k}" aria-label="Insert ${k}">${k}</button>`).join("")}</div>`;
     } else if (ex.type === "bank") {
       const it = ex.item;
       const tokens = it.ig.split(/\s+/).map(cleanTok).filter(Boolean); // lower-case, no final punctuation: no capital giveaway
@@ -871,7 +934,7 @@
         <div class="mi-speak-area"><button class="mi-mic" id="mic" aria-label="Record">${ICON.mic}</button>
           <p class="text-caption mi-muted" id="mic-status" role="status">Tap the mic, say the phrase, tap again to stop.</p></div>
         <div class="mi-speak-result" id="speak-result"></div>`;
-      foot = `<button class="mi-btn mi-btn--secondary mi-btn--block text-button" id="skip-speak">Can't speak now</button>`;
+      foot = `<button class="mi-btn mi-btn--secondary mi-btn--block text-button" id="skip-speak">Can't speak now</button><p class="text-caption mi-muted mi-center">Skips speaking for the rest of this lesson. It doesn't affect your score.</p>`;
     } else if (ex.type === "match") {
       R.state.left = shuffle(ex.items); R.state.right = shuffle(ex.items); R.state.done = 0; R.state.mistakes = 0;
       body = `${head(INSTR.match)}
@@ -949,8 +1012,9 @@
         pair.forEach((x) => { x.classList.remove("is-selected"); x.classList.add(ok ? "is-correct" : "is-wrong"); });
         grade(pair[0].dataset.key, ok); if (!ok) { grade(pair[1].dataset.key, false); R.state.mistakes++; pair.forEach((x) => { const v = itemIndex[x.dataset.key]; if (v) R.missed.set(v.item._key, v.item); }); }
         setTimeout(() => {
+          if (!R || R.queue[R.i] !== ex) return; // quit or moved on meanwhile
           pair.forEach((x) => { x.classList.remove("is-correct", "is-wrong"); if (ok) { x.classList.add("is-matched"); x.disabled = true; } });
-          if (ok && ++R.state.done === ex.items.length) { check.disabled = false; check.focus(); }
+          if (ok && ++R.state.done === ex.items.length) check.onclick(); // last pair: move straight on
         }, ok ? durBase() : 2 * durBase());
       });
       check.onclick = () => { R.answered++; if (R.state.mistakes === 0) R.correct++; else R.wrong++; R.i++; renderStep(); };
@@ -1131,7 +1195,7 @@
         if (first) extra = "New words added to your daily test.";
       }
       title = perfect ? "Perfect lesson!" : "Level " + (keys.indexOf(r.level) + 1) + " complete!";
-      levelLine = prog.complete ? "All " + prog.total + " levels complete" : "Level " + prog.done + " of " + prog.total + " complete";
+      levelLine = prog.complete ? "All " + prog.total + " levels complete" : "Level " + (keys.indexOf(r.level) + 1) + " of " + prog.total + " complete";
       nextKey = prog.next; nextX = fx;
     } else if (r.mode === "lesson") {
       const first = !S.completed[r.lessonId];
@@ -1206,7 +1270,8 @@
     if (np.next) startLevel(x, np.next); else startRun({ mode: "lesson", lessonId: x.les.id, queue: buildLesson(x.sec, x.les, { repeat: true }) });
   }
   function startLevel(x, key) {
-    const keys = levelsFor(x.les);
+    const keys = levelsFor(x.les), np = nodeProgress(x.les);
+    if (np.next && keys.indexOf(key) > keys.indexOf(np.next)) key = np.next; // levels open in order: never skip an unfinished one
     startRun({ mode: "lesson", lessonId: x.les.id, level: key, levelIdx: keys.indexOf(key), levelTotal: keys.length, queue: buildLevel(x.sec, x.les, key) });
   }
 
@@ -1574,7 +1639,7 @@
       <p class="text-caption mi-muted mi-mt-3">${les.items.length} ${les.type === "letters" ? "letters" : "words & phrases"}${rec ? ` · completed ${esc(rec.times)}× · best ${esc(rec.best)}%` : ""}</p>
       <p class="text-caption mi-muted mi-mt-2">Levels: ${np.keys.map((k) => levelName(k) + (S.levels[les.id] && S.levels[les.id].r[k] ? " ✓" : "")).join(" · ")}</p>
       <button class="mi-btn mi-btn--block text-button" id="start">${np.next ? (np.done ? "Continue" : "Start lesson") : "Practise"}</button>
-      ${np.keys.length > 1 ? `<div class="mi-btnrow mi-mt-3">${np.keys.map((k, n) => `<button class="mi-btn mi-btn--secondary mi-btn--small text-button" data-lv="${k}">Level ${n + 1}</button>`).join("")}</div>` : ""}</div>
+      ${np.keys.length > 1 ? `<div class="mi-btnrow mi-mt-3">${np.keys.map((k, n) => `<button class="mi-btn mi-btn--secondary mi-btn--small text-button" data-lv="${k}"${np.next && n > np.keys.indexOf(np.next) ? " disabled" : ""}>Level ${n + 1}</button>`).join("")}</div>` : ""}</div>
       <div class="mi-card mi-card--rows"><h2 class="text-heading">In this lesson</h2>${les.items.map((it) => wordRow(it, it.en)).join("")}</div>`;
     document.getElementById("back").onclick = () => go("home");
     document.getElementById("start").onclick = () => playSkill(x);
@@ -1797,6 +1862,6 @@
     if (/^[1-4]$/.test(e.key)) { const b = app.querySelectorAll(".mi-choices .mi-choice")[+e.key - 1]; if (b && !R.queue[R.i].type.startsWith("match")) b.click(); }
     if (e.key === "Enter") { const b = document.getElementById("cont") || document.getElementById("next") || document.getElementById("dnext") || document.getElementById("check"); if (b && !b.disabled && e.target !== b) { e.preventDefault(); b.click(); } }
   });
-  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { okState, typedGrade, grade, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx, dlgTf });
+  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { okState, typedGrade, grade, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx, dlgTf, plain, enOverlap, numVal });
   go((location.hash || "#home").slice(1));
 })();
