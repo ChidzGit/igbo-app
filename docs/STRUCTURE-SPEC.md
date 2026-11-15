@@ -252,3 +252,24 @@ Counts: GUIDES 60 units (all non-reference units, 5 key phrases each, 33 key phr
 - **H Practice / Unit Review**: `nodeQueue(sec, kind, lessons)`: weighted sample (`wOf`: low strength, due, carried mistakes) of learned items; Practice = 1 match + 11 exercises (recognition-leaning), Review = 15 exercises, typing/bank/listen-tap first, last 4 marked HARD. Stored in `S.nodes[id] = {n, best, date, passed?}` (new, defaults to `{}`; import-safe). XP: practice 10 / 5, review 20 passed / 10 / 8, story 15 / 5. Review is "done" at >= 70%.
 - **I Dialogue**: `startDialogue` -> run mode `dialogue` with steps `dlg-title`, `dlg-line` (bubbles A left / B right, tap a bubble for the English, speaker only when the line has audio, autoplay), `dlg-q` (DIALOGUES questions as mc, placed right after the line they quote; next-line questions come before the answer line appears). No re-ask/review loop, no penalty; flagged dialogues show "Some lines are still being checked".
 - Also: fixed `fill-blank` splitting on the letter "s" (`/s+/` -> `/\s+/`); cache `v10`; `guides.js`/`dialogues.js` precached and network-first; run header shows `R.pip` for node runs; debug hook (localhost only) exposes `findPattern`, `unitNodes`, `nodeQueue`, `startNode`.
+
+---
+## Gap check 2026-11-15 (Duolingo notes vs. this app; lesson structure only)
+
+| Duolingo pattern | In our app? | Action |
+|---|---|---|
+| Lessons are mostly sentences (word -> phrase -> sentence ladder) | Partly: Recap >= 4 and Meet/Build >= 2 sentence exercises (median share Build 36%, Recap 46%) | **Done**: Build >= 50%, Recap >= 60% when the pool allows; single-word HARD items become sentences; optional `data/sentences.js` is used first |
+| New words inside a translate exercise, no teaching screen (NEW WORD) | Yes (`new-word`) | none |
+| 12 items + 3 HARD, "make it harder" gear change, cap 15 | Yes | none |
+| NEW PATTERN (inductive grammar) | Yes, but rare (6 lessons) | Needs hand-written `pattern` data (content work), not built |
+| Level 5 recap, mistakes recycled (PREVIOUS MISTAKE, carry) | Yes | none |
+| Match pairs, listen-tap, listen-mc, fill-blank, type-blank, speak with skip | Yes | none |
+| Story: true/false about what was said | No (only meaning / next-line / who) | **Done**: 2 True/false questions per dialogue, built from its own lines |
+| Radio / listening episode (audio first, text later, transcript after) | No node type; dialogues show text with audio | **Done (small)**: "Listen first" switch on the story title card when >= 60% of lines have audio; text hidden until tapped. No separate Radio node (needs recorded audio; skipped) |
+| Practice nodes with no new words, unit review | Yes (optional, never gate) | none |
+| Word bank decoys from earlier units | Yes (`bankDecoys`) | none |
+| Guidebook: 5 key phrases + 1-4 tips | Yes (`GUIDES`) | none |
+| "Select the correct image" | No images in the app | skip |
+| Chests, gems, leagues, hearts, Legendary, XP boost, Score | No | skip (not lesson structure; hearts rejected 14 Nov) |
+
+New data file `data/sentences.js`: `window.SENTENCES = { <lessonId>: [ { ig, en, alt?, note?, unsure?, src? } ] }`, 3-8 words, `ig` unique across the curriculum (checked by `tools/selftest.js`). Items live outside `les.items` (groups, levels, unlocking unchanged); they enter the daily test once practised. Dialogue True/false and Listen first are state-free (nothing new in `S`).

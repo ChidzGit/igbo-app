@@ -136,6 +136,18 @@
     });
   }));
   const findLesson = (id) => allLessons.find((x) => x.les.id === id);
+  // Optional data/sentences.js: extra graded sentences per lesson id. Kept out of les.items (groups, levels, unlocking stay as they are); a bad or duplicate entry is skipped.
+  const SENT = window.SENTENCES && typeof window.SENTENCES === "object" ? window.SENTENCES : {};
+  allLessons.forEach(({ sec, les }) => {
+    const out = [];
+    (Array.isArray(SENT[les.id]) ? SENT[les.id] : []).forEach((raw) => {
+      if (!raw || typeof raw.ig !== "string" || typeof raw.en !== "string" || !raw.ig.trim() || !raw.en.trim() || itemIndex[raw.ig]) return;
+      const it = Object.assign({}, raw); it._key = it.ig; Object.defineProperty(it, "_ctx", { value: { les, sec }, enumerable: false });
+      itemIndex[it._key] = { item: it, lesson: les, section: sec }; out.push(it);
+    });
+    Object.defineProperty(les, "_sent", { value: out, enumerable: false });
+  });
+  const itemsOf = (l) => l.items.concat(l._sent || []);
 
   /* ───────────── state ───────────── */
   const defaults = () => ({ xp: 0, streak: 0, lastActive: null, completed: {}, levels: {}, nodes: {}, words: {}, daily: {}, xpByDay: {}, goal: 30, seenVersion: null, speakOn: true, speakAuto: true, autoAudio: true });
@@ -229,9 +241,10 @@
   function groupsFor(les) { const n = les.items.length, k = n <= 5 ? n : Math.ceil(n / 2); return { A: les.items.slice(0, k), B: les.items.slice(k) }; }
   // Words join the daily test once their level is done (A after level 1, B after level 2, all when the node is complete).
   function learnedOf(les) {
-    if (S.completed[les.id]) return les.items;
+    const sent = (les._sent || []).filter((it) => S.words[it._key]); // extra sentences count once practised
+    if (S.completed[les.id]) return les.items.concat(sent);
     const keys = levelsFor(les), r = (S.levels[les.id] && S.levels[les.id].r) || {}, g = groupsFor(les);
-    return [...(r[keys[0]] ? g.A : []), ...(keys[1] && r[keys[1]] ? g.B : [])];
+    return [...(r[keys[0]] ? g.A : []), ...(keys[1] && r[keys[1]] ? g.B : []), ...sent];
   }
   function learnedItems() { return allLessons.flatMap((x) => learnedOf(x.les).map((it) => ({ it, x }))); }
 
@@ -631,29 +644,34 @@
     const si = C.sections.indexOf(sec), at = sec.lessons.indexOf(les);
     const mine = new Set(les.items.flatMap((it) => it.ig.split(/\s+/).map(strictKey)));
     const shared = (it) => it.ig.split(/\s+/).filter((w) => mine.has(strictKey(w))).length;
-    const learned = allLessons.flatMap((x) => x.les === les ? [] : x.les.items).filter((it) => S.words[it._key] && shared(it));
-    const prev = si > 0 ? C.sections[si - 1].lessons.flatMap((l) => l.items) : [];
-    const tiers = [focus, sec.lessons.slice(0, at).flatMap((l) => l.items), learned.sort((a, b) => shared(b) - shared(a)), prev.concat(sec.lessons.slice(at + 1).flatMap((l) => l.items))];
-    return [...new Set(tiers.flatMap((t, k) => k === 2 ? t.filter(ok) : order(t)))];
+    const learned = allLessons.flatMap((x) => x.les === les ? [] : itemsOf(x.les)).filter((it) => S.words[it._key] && shared(it));
+    const prev = si > 0 ? C.sections[si - 1].lessons.flatMap(itemsOf) : [];
+    const tiers = [les._sent || [], focus, sec.lessons.slice(0, at).flatMap(itemsOf), learned.sort((a, b) => shared(b) - shared(a)), prev.concat(sec.lessons.slice(at + 1).flatMap(itemsOf))];
+    return [...new Set(tiers.flatMap((t, k) => k === 3 ? t.filter(ok) : order(t)))];
   }
   // Make sure the level has at least `need` sentence exercises: swap single-word extras for sentences (distinct first, then a 2nd type of the same one, never more than twice).
   function addSentences(body, hard, key, sec, les, focus, room) {
     const need = key === "recap" ? 4 : key === "meet" || key === "build" ? 2 : 0;
     const all = () => body.concat(hard), count = () => all().filter(isSentEx).length;
-    if (!need || count() >= need) return;
+    // Sentence-led: Build >= 50%, Recap >= 60% of the exercises when the pool allows. Beyond the base minimum only repeated words are swapped, so every word keeps one exercise.
+    const share = key === "recap" ? 0.6 : key === "build" ? 0.5 : 0, goal = () => Math.max(need, Math.ceil(share * all().length));
+    if (!need || count() >= goal()) return;
     const pool = sentencePool(sec, les, focus), prefs = key === "recap" ? ["type", "bank", "fill-blank"] : key === "build" ? ["bank", "fill-blank", "type"] : ["bank", "fill-blank", "mc-ig2en"];
     const uses = (it) => all().filter((e) => e.item === it);
     const single = (e) => e.item && !e.hard && !e.prev && !isSentEx(e) && !["new-word", "intro", "speak", "match"].includes(e.type) && wordCount(e.item.ig) < 3;
     const dup = (e) => body.filter((x) => x.item === e.item).length > 1; // keep every word at least once
     let added = 0;
     for (const pass of [0, 1]) for (const it of pool) {
-      if (count() >= need) return;
+      if (count() >= goal()) return;
       if (uses(it).length > pass) continue;
       const o = typeOpts(it), had = new Set(uses(it).map((e) => e.type));
       const types = (key !== "meet" && added % 2 && okListenTap(it) ? ["listen-tap"] : []).concat(prefs, "mc-ig2en", "mc-en2ig").filter((t) => (t.startsWith("mc") || o[t] || t === "listen-tap") && !had.has(t));
       if (!types.length) continue;
       const ex = mk(types[0], it, it._ctx.sec, it._ctx.les);
-      let v = -1; body.forEach((e, k) => { if (single(e) && (v < 0 || (dup(e) && !dup(body[v])))) v = k; });
+      // a single-word HARD item (its word still has a body exercise) becomes a typed/bank sentence first: Duolingo's hard exercises are sentences
+      const h = hard.findIndex((e) => !isSentEx(e) && e.item && body.some((x) => x.item === e.item));
+      if (h >= 0 && count() >= need && (o.type || o.bank)) { hard[h] = mk(o.type && key !== "meet" ? "type" : "bank", it, it._ctx.sec, it._ctx.les); hard[h].hard = true; added++; continue; }
+      let v = -1; body.forEach((e, k) => { if (single(e) && (count() < need || dup(e)) && (v < 0 || (dup(e) && !dup(body[v])))) v = k; });
       if (v >= 0) body[v] = ex; else if (body.length < room) body.push(ex); else continue;
       added++;
     }
@@ -1268,27 +1286,44 @@
     const list = igByText.get(shown(ig)) || [];
     return list.find((it) => it._ctx.sec.id === unitId && hasAudio(it)) || list.find((it) => it._ctx.sec.id === unitId) || list.find(hasAudio) || list[0] || null;
   }
+  // Two True/false questions from the dialogue's own lines: one true ("<speaker> says <English>"), one with the other speaker named. Needs two speakers and a line that has an item.
+  function dlgTf(d, lines) {
+    const who = [...new Set(lines.map((l) => l.who))], role = (w) => (d.roles && d.roles[w]) || w;
+    if (who.length < 2) return [];
+    const cand = shuffle(lines.map((l, a) => ({ l, a })).filter(({ l, a }) => a > 0 && l.item && l.en && !lines.some((o) => o.who !== l.who && shown(o.ig) === shown(l.ig))));
+    return cand.slice(0, 2).map(({ l, a }, k) => {
+      const ok = k === 0, w = ok ? l.who : who.find((x) => x !== l.who);
+      return { q: { type: "tf", prompt: `True or false: ${role(w)} says “${l.en}”`, answer: ok ? "True" : "False", options: ["True", "False"] }, a, item: l.item };
+    });
+  }
   function startDialogue(n) {
     const d = n.d, unitId = n.sec.id, lines = d.lines.map((l) => Object.assign({}, l, { item: itemForIg(l.ig, unitId) }));
     const qs = (d.questions || []).map((q) => {
       const m = /"([^"]+)"/.exec(q.prompt || ""); let a = m ? lines.findIndex((l) => shown(l.ig) === shown(m[1])) : -1; if (a < 0) a = lines.length - 1;
       const item = q.type === "next-line" ? (itemForIg(q.answer, unitId) || lines[a].item) : lines[a].item;
       return { q, a, item };
-    }).filter((x) => x.item && x.q.options && x.q.options.includes(x.q.answer));
-    const queue = [{ type: "dlg-title", d, noCount: true }];
-    lines.forEach((l, i) => { queue.push({ type: "dlg-line", d, lines, idx: i, item: l.item, noCount: true }); qs.forEach((x) => { if (x.a === i) queue.push({ type: "dlg-q", d, lines, upto: i, q: x.q, item: x.item }); }); });
+    }).filter((x) => x.item && x.q.options && x.q.options.includes(x.q.answer)).concat(dlgTf(d, lines));
+    // "Listen first": offered when most lines have audio; opts is shared by every step of this story.
+    const opts = { listen: false, seen: new Set(), can: lines.filter((l) => l.item && audioFor(l.item)).length >= 0.6 * lines.length };
+    const queue = [{ type: "dlg-title", d, opts, noCount: true }];
+    lines.forEach((l, i) => { queue.push({ type: "dlg-line", d, opts, lines, idx: i, item: l.item, noCount: true }); qs.forEach((x) => { if (x.a === i) queue.push({ type: "dlg-q", d, opts, lines, upto: i, q: x.q, item: x.item }); }); });
     startRun({ mode: "dialogue", node: { kind: "dialogue", id: d.id, unitId }, pip: "Story · " + d.title, queue });
   }
   function dlgTranscript(ex, upto, reveal) {
     const d = ex.d, from = reveal ? 0 : Math.max(0, upto - 2);
     return `<div class="mi-dlg" role="list">${ex.lines.slice(from, upto + 1).map((l, k) => {
       const now = reveal && from + k === upto, role = (d.roles && d.roles[l.who]) || l.who, a = l.item && audioFor(l.item) ? speakerBtn(l.item, false) : "";
-      const inner = `<span class="mi-dlg-who text-caption">${esc(role)}</span><span class="mi-ig text-option">${esc(l.ig)}${l.item && l.item.unsure ? " " + flagHtml(false) : ""}</span><span class="mi-dlg-en text-caption" hidden>${esc(l.en)}</span>`;
-      return `<div class="mi-dlg-row mi-dlg-row--${l.who === "B" ? "b" : "a"}${now ? " is-now" : ""}" role="listitem">${reveal ? `<button type="button" class="mi-dlg-bub" aria-expanded="false" aria-label="${esc(role)}: ${esc(l.ig)}. Tap to show the English">${inner}</button>` : `<div class="mi-dlg-bub">${inner}</div>`}${a}</div>`;
+      const hide = reveal && ex.opts && ex.opts.listen && a && !ex.opts.seen.has(from + k); // listen first: text stays hidden until tapped
+      const inner = `<span class="mi-dlg-who text-caption">${esc(role)}</span>${hide ? `<span class="mi-dlg-ph text-caption mi-muted">Listen, then tap to read</span>` : ""}<span class="mi-ig text-option"${hide ? " hidden" : ""}>${esc(l.ig)}${l.item && l.item.unsure ? " " + flagHtml(false) : ""}</span><span class="mi-dlg-en text-caption" hidden>${esc(l.en)}</span>`;
+      return `<div class="mi-dlg-row mi-dlg-row--${l.who === "B" ? "b" : "a"}${now ? " is-now" : ""}" role="listitem">${reveal ? `<button type="button" class="mi-dlg-bub" data-i="${from + k}" aria-expanded="false" aria-label="${hide ? `${esc(role)}: text hidden. Tap to read it` : `${esc(role)}: ${esc(l.ig)}. Tap to show the English`}">${inner}</button>` : `<div class="mi-dlg-bub">${inner}</div>`}${a}</div>`;
     }).join("")}</div>`;
   }
-  function bindDlgReveal() {
-    app.querySelectorAll("button.mi-dlg-bub").forEach((b) => b.onclick = () => { const en = b.querySelector(".mi-dlg-en"), open = en.hidden; en.hidden = !open; b.setAttribute("aria-expanded", open ? "true" : "false"); });
+  function bindDlgReveal(ex) {
+    app.querySelectorAll("button.mi-dlg-bub").forEach((b) => b.onclick = () => {
+      const ph = b.querySelector(".mi-dlg-ph");
+      if (ph) { ph.remove(); b.querySelector(".mi-ig").hidden = false; ex.opts.seen.add(+b.dataset.i); b.setAttribute("aria-label", "Tap to show the English"); return; }
+      const en = b.querySelector(".mi-dlg-en"), open = en.hidden; en.hidden = !open; b.setAttribute("aria-expanded", open ? "true" : "false");
+    });
   }
   const dnextBtn = (label) => `<button class="mi-btn mi-btn--block text-button" id="dnext">${label}</button>`;
   function bindDnext() { const b = document.getElementById("dnext"); b.onclick = () => { R.i++; renderStep(); }; b.focus(); }
@@ -1298,14 +1333,15 @@
       return { body: `<div class="mi-card mi-intro"><span class="mi-badge mi-badge--new text-label">Story</span><h1 class="text-title mi-mt-2">${esc(d.title)}</h1>
         ${d.setting ? `<p class="text-gloss mi-muted">${esc(d.setting)}</p>` : ""}${roles ? `<ul class="mi-dlg-roles text-caption">${roles}</ul>` : ""}
         <p class="text-caption mi-muted mi-mt-3">Tap a line to see the English. No lives are lost in a story.</p>
+        ${ex.opts && ex.opts.can ? `<label class="mi-toggle text-body mi-mt-3">Listen first (text hidden until you tap)<input type="checkbox" role="switch" id="dlg-listen" ${ex.opts.listen ? "checked" : ""}></label>` : ""}
         ${d.flag ? `<div class="mi-inset text-gloss mi-dlg-flag" role="note">${flagHtml(false)} Some lines are still being checked with a native speaker.</div>` : ""}</div>`, foot: dnextBtn("Start") };
     },
-    bind() { bindDnext(); }
+    bind(ex) { bindDnext(); const t = document.getElementById("dlg-listen"); if (t) t.onchange = () => { ex.opts.listen = t.checked; }; }
   };
   EXT["dlg-line"] = {
     render(ex) { return { body: `${dlgTranscript(ex, ex.idx, true)}<p class="text-caption mi-muted mi-center mi-mt-3">Line ${ex.idx + 1} of ${ex.lines.length}</p>`, foot: dnextBtn("Continue") }; },
     bind(ex) {
-      bindDnext(); bindDlgReveal();
+      bindDnext(); bindDlgReveal(ex);
       const a = ex.item && audioFor(ex.item), btn = app.querySelector(".mi-dlg-row.is-now [data-audio]");
       if (a && S.autoAudio) setTimeout(() => { if (R && R.queue[R.i] === ex) playClip(a.file, btn); }, durBase());
     }
@@ -1761,6 +1797,6 @@
     if (/^[1-4]$/.test(e.key)) { const b = app.querySelectorAll(".mi-choices .mi-choice")[+e.key - 1]; if (b && !R.queue[R.i].type.startsWith("match")) b.click(); }
     if (e.key === "Enter") { const b = document.getElementById("cont") || document.getElementById("next") || document.getElementById("dnext") || document.getElementById("check"); if (b && !b.disabled && e.target !== b) { e.preventDefault(); b.click(); } }
   });
-  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { okState, typedGrade, grade, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx });
+  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { okState, typedGrade, grade, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx, dlgTf });
   go((location.hash || "#home").slice(1));
 })();

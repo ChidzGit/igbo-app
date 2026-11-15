@@ -617,3 +617,109 @@ These were dropped or folded into other lessons to keep lessons short. No action
 | Gịnị ka a na-akpọ … n'Igbo? | how do you say … in Igbo? | Omniglot |
 | oroghoro (efu) | zero | Omniglot. App had "efu" only |
 | nke mbụ / nke izizi | first | Omniglot |
+
+---
+
+## R. Practice sentences (Nov 2026)
+
+These practice sentences were generated from words the learner has already been taught and from the grammar templates in sources/research/igbo-grammar.md (identity with bụ, quality with dị, place with nọ, nwere, Achọrọ m, plus verb forms copied from taught items). None was written by a native speaker. Tick a whole lesson row if all its sentences are correct, natural Igbo, or write the fix. Most doubtful: the "na-..." and "Ana m ..." verb rows, imperatives, and noun-after-noun ownership (e.g. aha enyi m bụ Ada = my friend's name is Ada).
+
+| # | Lesson | Sentences (Igbo = English) | Parent |
+|---|--------|----------------------------|--------|
+| R1 | How are you? (greet-welcome) | Ee, adị m mma = Yes, I am fine · Mba, ọ dị mma = No, it is fine | |
+| R2 | Welcome, goodbye, thanks (greet-times) | Ndewo, ị bọọla chi? = Hello, good morning | |
+| R3 | I, you, we, they (intro-pronouns) | Ọ bụ enyi m = He/she is my friend · Ha bụ enyi anyị = They are our friends · Ọ bụ enyi gị = He/she is your friend | |
+| R4 | I am, you are, he or she is (intro-iam) | A bụ m enyi gị = I am your friend · Ị bụ enyi m? = Are you my friend? | |
+| R5 | Name and where from (intro-name) | Aha ya bụ Ada = Her name is Ada · Aha enyi m bụ Ada = My friend's name is Ada | |
+| R6 | Where I live and what I speak (intro-from) | Ọ bi n'Enugu = He/she lives in Enugu · E si m Enugu = I am from Enugu · Ebi m n'England = I live in England | |
+| R7 | I'm learning Igbo (intro-learning) | Ana m amụ Bekee = I am learning English · Aghọtara m Igbo = I understand Igbo | |
+| R8 | Mum, dad & siblings (fam-core) | Nne m bụ onye Igbo = My mother is an Igbo person · Nna m bụ onye Igbo = My father is an Igbo person · Nwanne m nwoke bụ enyi m = My brother is my friend · Nne m dị mma = My mother is well · Ezinaụlọ m dị mma = My family is well | |
+| R9 | Grandparents & more (fam-extended) | Di m bụ onye Igbo = My husband is an Igbo person · Nwunye m dị mma = My wife is well · Nne ochie m dị mma = My grandmother is well · Nna ochie m bụ onye Igbo = My grandfather is an Igbo person | |
+| R10 | My family (fam-sentences) | Nke a bụ nwanne m nwoke = This is my brother · Ahụrụ m nna m n'anya = I love my father | |
+| R11 | Everyday food (food-basics) | Nke a bụ ji = This is yam · Nke a bụ osikapa = This is rice · Nke a bụ ofe = This is soup · Ọ bụ azụ = It is fish · Ọ bụ ọkụkọ = It is chicken | |
+| R12 | Kitchen & market (food-more) | Nke a bụ achịcha = This is bread · Nke a bụ nnu = This is salt · Nke a bụ mmanụ = This is oil · Ọ bụ ose = It is pepper | |
+| R13 | I'm hungry! (food-phrases) | Achọrọ m osikapa = I want rice · Achọrọ m ịzụta azụ = I want to buy fish | |
+| R14 | 0 – 5 (num-1-5) | Nne m nwere ụmụaka abụọ = My mother has two children · Nna m nwere ụmụaka anọ = My father has four children · Ọ nwere ji ise = He/she has five yams | |
+| R15 | 6 – 10 (num-6-10) | Nne m nwere ọkụkọ isii = My mother has six chickens · Anyị nwere ji asaa = We have seven yams · Nwanne m nwere ụmụaka asatọ = My sibling has eight children | |
+| R16 | 11 – 19 and the tens (num-11-19) | Nne m nwere ji iri na ise = My mother has fifteen yams · Nna m nwere ọkụkọ iri atọ = My father has thirty chickens · Anyị nwere azụ iri abụọ = We have twenty fish | |
+| R17 | Using numbers (num-using) | Enwere m nwanne nwaanyị abụọ = I have two sisters · Nri a bụ naịra narị abụọ = This food is two hundred naira | |
+| R18 | Ordering food & drink (eat-order) | Nye m osikapa = Give me rice · Biko, nye m anụ = Please give me meat · Ị chọrọ ọkụkọ? = Do you want chicken? · Ị nwere osikapa? = Do you have rice? | |
+| R19 | Plates, cups & meals (eat-table) | Nye m efere = Give me a plate · Nye m iko = Give me a cup · Biko, nye m ngaji = Please give me a spoon · Achọrọ m iko mmiri = I want a cup of water | |
+| R20 | Tasty! Now pay (eat-pay) | Azụ a dị ụtọ = This fish is tasty · Ji a dị ụtọ = This yam is tasty | |
+| R21 | At the buka (eat-buka) | Ọkụkọ a dị ụtọ = This chicken is tasty · Ee, achọrọ m azụ = Yes, I want fish | |
+| R22 | Money & prices (mkt-money) | Nne m bụ onye ahịa = My mother is a trader · Nna m bụ onye ahịa = My father is a trader · Nke a bụ naịra narị abụọ = This is two hundred naira · Azụ a bụ naịra narị ise = This fish is five hundred naira | |
+| R23 | Too expensive! (mkt-haggle) | Ji a dị oke ọnụ = This yam is too expensive · Azụ a dị ọnụ ala = This fish is cheap | |
+| R24 | Haggling dialogue (mkt-talk) | Ị nwere azụ? = Do you have fish? · Naịra ole bụ azụ a? = How many naira is this fish? | |
+| R25 | Commands (verb-commands) | Gaa rie nri = Go and eat food · Bịa ṅụọ mmiri = Come and drink water · Biko, nọdụ ala = Please sit down · Biko, chere m = Please wait for me · Biko, rie ji = Please eat yam | |
+| R26 | More verbs (verb-more) | Dee aha gị = Write your name · Biko, zụta azụ = Please buy fish · Kpọọ nne gị = Call your mother · Kwuo aha gị = Say your name · Biko, were mmiri = Please take water | |
+| R27 | I am …-ing (verb-sentences) | Ana m eri ji = I am eating yam · Achọrọ m ịga ahịa = I want to go to the market | |
+| R28 | School words (sch-things) | Nke a bụ akwụkwọ m = This is my book · Nke a bụ pensụl m = This is my pencil · Ọ bụ onyenkụzi m = He/she is my teacher · Nwanne m nwoke bụ nwa akwụkwọ = My brother is a student · Enwere m ajụjụ = I have a question | |
+| R29 | In the classroom (sch-talk) | Nwanne m nwaanyị bụ nwa akwụkwọ = My sister is a student · Biko, za ajụjụ m = Please answer my question | |
+| R30 | Places in town (every-places) | Nne m nọ n'ụlọ = My mother is at home · Nna m nọ n'ụlọ ọrụ = My father is at the office · Nwanne m nọ n'ụlọ akwụkwọ = My sibling is at school · Enyi m nọ n'ụlọ ọgwụ = My friend is at the hospital · Ana m aga ụka = I am going to church | |
+| R31 | Travel & transport (trv-go) | Nna m nọ n'ụgbọ elu = My father is on the plane · Enwere m ụgbọala = I have a car · Ana m aga njem = I am going on a journey · Nne m nọ n'ọdụ ụgbọala = My mother is at the motor park | |
+| R32 | Near, far & stop here (trv-where) | Gịnị bụ aha ebe a? = What is the name of this place? · Ọdụ ụgbọala dị nso = The motor park is near | |
+| R33 | Going places (trv-talk) | Ana m aga ụlọ ọrụ = I am going to the office · Biko, buga m ụlọ ọgwụ = Please take me to the hospital | |
+| R34 | Question words (every-questions) | Ebee ka ị nọ? = Where are you? · Onye bụ enyi gị? = Who is your friend? | |
+| R35 | Questions in sentences (q-words) | Onye bụ onyenkụzi gị? = Who is your teacher? · Ebee ka nne gị nọ? = Where is your mother? | |
+| R36 | Why and because (q-why) | Gịnị mere ị chọrọ ji? = Why do you want yam? · Gịnị mere ị na-aga ụka? = Why are you going to church? | |
+| R37 | Getting up and getting ready (day-morning) | Ana m eri ji n'ụtụtụ = I eat yam in the morning · Ọ na-eri nri n'ụtụtụ = He/she eats food in the morning | |
+| R38 | Work and coming home (day-work) | Ana m aga ụlọ ọrụ n'ụtụtụ = I go to the office in the morning · Nna m na-aga ọrụ n'ụtụtụ = My father goes to work in the morning | |
+| R39 | Cooking, sleeping and waking (day-night) | Ana m eri nri n'abalị = I eat food at night · Ana m arahụ ụra n'abalị = I sleep at night | |
+| R40 | Rooms and furniture (home-rooms) | Nne m nọ n'usekwu = My mother is in the kitchen · Oche nọ n'imụlọ = The chair is in the room · Enyo nọ n'imụlọ = The mirror is in the room · Enwere m igodo = I have a key · Nwanne m nwoke nọ n'imụlọ = My brother is in the room | |
+| R41 | Things around the house (home-things) | Ite nọ n'usekwu = The pot is in the kitchen · Akpa m nọ n'imụlọ = My bag is in the room | |
+| R42 | Door, window, bed and bathroom (home-more) | Akwandina nọ n'imụlọ = The bed is in the room · Mma nọ n'usekwu = The knife is in the kitchen | |
+| R43 | In, on, under, beside (where-places) | Nne m nọ n'ime usekwu = My mother is inside the kitchen · Ite nọ n'elu ochenkwago = The pot is on the table · Akpa m nọ n'okpuru oche = My bag is under the chair · Nna m nọ n'azụ ụlọ = My father is behind the house | |
+| R44 | Where is it? (where-talk) | Igodo m nọ n'okpuru oche = My key is under the chair · Enyo nọ n'akụkụ ibo = The mirror is beside the door | |
+| R45 | Who does what (job-words) | Nwanne m nwoke bụ onye ugbo = My brother is a farmer · Nne m bụ nọọsụ = My mother is a nurse · Di m bụ dibịa = My husband is a traditional healer · Nna m nọ n'ubi = My father is on the farm · Onye isi m bụ nwoke = My boss is a man | |
+| R46 | What do you do? (job-talk) | Nwanne m nwaanyị bụ nọọsụ = My sister is a nurse · Ị bụ onye ugbo? = Are you a farmer? | |
+| R47 | Pets and farm animals (ani-farm) | Nkịta nọ n'ụlọ = The dog is in the house · Enwere m nwamba = I have a cat · Ewu nọ n'ubi = The goat is on the farm · Nne m nwere atụrụ atọ = My mother has three sheep · Ọ bụ ehi = It is a cow | |
+| R48 | Wild animals and birds (ani-wild) | Ọ bụ agwọ = It is a snake · Agwọ nọ n'ubi = The snake is on the farm · Mbe nọ n'ụlọ = The tortoise is in the house | |
+| R49 | Animals in sentences (ani-talk) | Nkịta na-eri anụ = Dogs eat meat · Ehi na-eri ahịhịa = Cows eat grass | |
+| R50 | What people wear (clo-wear) | Nke a bụ okpu m = This is my hat · Okpu m dị mma = My hat is nice · Akpụkpụụkwụ m nọ n'imụlọ = My shoes are in the room · Enwere m abada = I have a wrapper · Nne m nwere ịchafụ = My mother has a head tie | |
+| R51 | Clothes in sentences (clo-talk) | Okpu gị dị mma = Your hat is nice · Achọrọ m ịzụta akpụkpụụkwụ = I want to buy shoes | |
+| R52 | Size, age and amount (des-size) | Ụlọ a dị ukwu = This house is big · Nwanne m nwoke dị ogologo = My brother is tall · Enwere m akpa ọhụrụ = I have a new bag · Nne m nwere ụlọ ochie = My mother has an old house · Anyị nwere ọtụtụ ji = We have a lot of yam | |
+| R53 | Good, bad and sentences (des-quality) | Nne m bụ nwaanyị ọma = My mother is a good woman · Enyi m bụ nwa akwụkwọ ọma = My friend is a good student | |
+| R54 | What do you think? (op-think) | Nri a masịrị m = I like this food · Ekwenyere m, ọ dị mma = I agree, it is fine | |
+| R55 | Friendly advice (op-advice) | Ị kwesịrị ịzụta ji = You should buy yam · Ị kwesịrị ịga ụlọ ọgwụ = You should go to the hospital | |
+| R56 | Peoples and languages (ppl-words) | Nne m bụ onye Yoruba = My mother is a Yoruba person · Ọ bụ onye Amerika = He/she is American · Nna m na-asụ Bekee = My father speaks English · Enyi m bụ onye ọcha = My friend is a white person | |
+| R57 | Who speaks what (ppl-talk) | Nne m na-asụ Igbo = My mother speaks Igbo · Nna m na-asụ Awụsa = My father speaks Hausa | |
+| R58 | And, but, so (link-words) | Achọrọ m ji na azụ = I want yam and fish · Ọ dị ụtọ, mana ọ dị ọnụ = It is tasty, but it is expensive · Achọrọ m azụ kama anụ = I want fish instead of meat · Achọrọ m mmiri ọzọ = I want more water · Ọ dị ụtọ nke ukwuu = It is very tasty | |
+| R59 | Joining sentences (link-talk) | Nne m na nna m nọ n'ụlọ = My mother and my father are at home · Achọrọ m osikapa, mana enweghị m ego = I want rice, but I have no money | |
+| R60 | Today & tomorrow (time-days) | Ana m aga ahịa taa = I am going to the market today · Ana m eri ji ugbu a = I am eating yam now · Ụbọchị taa dị mma = Today is a good day | |
+| R61 | Times of the day (time-parts) | Ana m aga ụlọ akwụkwọ n'ụtụtụ = I go to school in the morning · Nna m nọ n'ụlọ n'abalị = My father is at home at night | |
+| R62 | The 4 market days (time-market) | Taa bụ Eke = Today is Eke · Echi bụ Orie = Tomorrow is Orie | |
+| R63 | Days of the week (plan-days) | Taa bụ Mọnde = Today is Monday · Echi bụ Tuuzde = Tomorrow is Tuesday | |
+| R64 | Head & face (body-head) | Isi m dị mma = My head is fine · Anya gị dị mma = Your eyes are fine · Ntutu m dị ogologo = My hair is long · Ntị m dị mma = My ears are fine | |
+| R65 | Hands, legs & more (body-limbs) | Aka m dị mma = My hand is fine · Ụkwụ m dị mma = My foot is fine · Olu nwanne m dị ogologo = My sibling's neck is long · Mkpịsị aka gị dị ogologo = Your fingers are long | |
+| R66 | Phrases from the heart (every-heart) | Ahụrụ m enyi m n'anya = I love my friend · Ahụrụ m ya n'anya = I love him/her | |
+| R67 | Help & emergencies (every-help) | Kpọọ nne m! = Call my mother! · Nyere m aka, biko! = Help me, please! | |
+| R68 | Hours and minutes (clk-words) | Ọ nọ elekere abụọ = It is two o'clock · Ọ nọ elekere isii = It is six o'clock · Ọ nọ elekere iri = It is ten o'clock | |
+| R69 | Saying the time (clk-talk) | Ana m eri nri n'elekere abụọ = I eat at two o'clock · Anyị na-aga ụlọ akwụkwọ n'elekere asaa = We go to school at seven o'clock | |
+| R70 | Went, ate, came (past-form) | Nne m gara ahịa = My mother went to the market · Nna m riri ji = My father ate yam | |
+| R71 | What happened (past-talk) | Nne m bịara ụnyaahụ = My mother came yesterday · Anyị riri ji ụnyaahụ = We ate yam yesterday | |
+| R72 | Will come, will eat (fut-form) | Nne m ga-abịa echi = My mother will come tomorrow · Ọ ga-eri ji echi = He/she will eat yam tomorrow | |
+| R73 | Plans and promises (fut-talk) | Nna m ga-aga ahịa echi = My father will go to the market tomorrow · Anyị ga-eri ji n'anyasị = We will eat yam in the evening | |
+| R74 | Happy, sad, angry, tired (feel-words) | Obi ụtọ na-eme nne m = My mother is happy · Obi ụtọ na-eme ya = He/she is happy · Iwe na-ewe nna m = My father is angry · Ike gwụrụ nne m = My mother is tired | |
+| R75 | Fear, joy and how you are (feel-talk) | Ụjọ na-atụ ya = He/she is afraid · Ike gwụrụ ya = He/she is tired | |
+| R76 | Young, old and nearby (pers-words) | Nwata ahụ nọ n'ụlọ = That child is in the house · Onye agbata obi m dị mma = My neighbour is well · Nne ochie m bụ agadị = My grandmother is an elderly person · Nwa m na-achị ọchị = My child is laughing | |
+| R77 | Talking about people (pers-talk) | Nna m toro ogologo = My father is tall · Enyi m dị mkpụmkpụ = My friend is short | |
+| R78 | Aunts, uncles and in-laws (fam-more) | Anti m bụ nọọsụ = My aunt is a nurse · Nne di m dị mma = My mother-in-law is well · Nna di m bụ onye ugbo = My father-in-law is a farmer | |
+| R79 | Wow! Really? Friends talk (chat-wow) | Enyi m, bịa ebe a = My friend, come here · Enyi m, chere m = My friend, wait for me · Ka anyị rie nri = Let us eat | |
+| R80 | Cities and towns (city-words) | Enugu bụ obodo ukwu = Enugu is a big town · Nne m bi n'Onitsha = My mother lives in Onitsha | |
+| R81 | Sky, land and water (nat-world) | Osisi nọ n'ubi = The tree is on the farm · Kpakpando dị n'igwe = The stars are in the sky · Ugwu dị ukwu = The hill is big · Anyanwụ dị n'igwe = The sun is in the sky · Osimiri dị nso = The river is near | |
+| R82 | Weather and wild animals (nat-talk) | Anụmanụ nọ n'ugwu = The animals are on the hill · Ọdụm bụ anụmanụ = The lion is an animal | |
+| R83 | Games, music and stories (art-words) | Egwu na-amasị m = I like music · Akụkọ na-amasị nwa m = My child likes stories · Bọọlụ na-amasị nwanne m nwoke = My brother likes football | |
+| R84 | Talking about games and stories (art-talk) | Anyị na-egwu bọọlụ = We play football | |
+| R85 | True or not true? (disc-agree) | Echeghị m na ọ dị mma = I do not think it is fine · Nke a bụ eziokwu = This is true | |
+| R86 | Feeling unwell (body-health) | Nne m bụ dọkịta = My mother is a doctor · Dọkịta nọ n'ụlọ ọgwụ = The doctor is at the hospital · Achọrọ m ọgwụ = I want medicine · Mgbu na-eme nwa m = My child is in pain | |
+| R87 | I have … (doc-sick) | Enwere m ụkwara = I have a cough · Isi na-awa nne m = My mother has a headache | |
+| R88 | At the clinic (doc-care) | Dọkịta nyere m ọgwụ = The doctor gave me medicine · Achọrọ m ịga ụlọ ọgwụ = I want to go to the hospital | |
+| R89 | Weather and seasons (wea-seasons) | Mmiri ga-ezo echi = It will rain tomorrow · Oyi na-atụ taa = It is cold today | |
+| R90 | Soups, swallows and cooking (cook-dishes) | Ofe onugbu dị ụtọ = Bitterleaf soup is tasty · Nne m na-eri ofe egusi = My mother eats egusi soup | |
+| R91 | Cleaning and washing (chore-clean) | Biko, hicha usekwu = Please clean the kitchen · Biko, sa ite = Please wash the pot | |
+| R92 | Helping at home (chore-help) | M ga-enyere nne m aka = I will help my mother | |
+| R93 | Left, right and straight (dir-turn) | Ụlọ ọgwụ dị n'aka nri = The hospital is on the right · Ụlọ akwụkwọ dị n'aka ekpe = The school is on the left | |
+| R94 | Asking the way (dir-ask) | Ụlọ ọgwụ dị n'ihu ụlọ ụka = The hospital is in front of the church | |
+| R95 | Computers, photos and sending (tech-phone) | Enwere m kọmputa = I have a computer · Nna m zụtara kọmputa = My father bought a computer | |
+| R96 | Radio and film (media-film) | Ana m anụ redio n'abalị = I listen to the radio at night · Enwere m igwe onyonyo = I have a television | |
+| R97 | Hair and grooming words (groom-words) | Nna m bụ ọkpụisi = My father is a barber · Achọrọ m ncha = I want soap | |
