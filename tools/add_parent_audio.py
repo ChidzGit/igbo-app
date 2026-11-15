@@ -5,7 +5,8 @@ Run from the project folder:
     python -I tools/add_parent_audio.py --dry-run  # only show what would happen
 
 Each recording is matched to the EXACT `ig` text of a curriculum item (tone marks
-and dots count; only Unicode NFC/NFD form and letter case are ignored). The match
+and dots count; NFC/NFD form is ignored, and letter case only when it is
+unambiguous: "afọ" and "Afọ" are different items). The match
 is made from the file name ("àkwá.m4a" -> àkwá) or from audio/parent/list.csv
 (columns: file,ig). Files that match nothing are listed, never guessed.
 Entries are written with author "Family recording", licence "Shared by the family
@@ -33,17 +34,19 @@ def nfc(s):
     return unicodedata.normalize("NFC", s).strip()
 
 
-def exact_key(s):
-    return nfc(s).casefold()
-
-
 def curriculum_igs():
-    """All curriculum `ig` strings (first spelling of each, NFC)."""
+    """All curriculum `ig` strings (NFC)."""
     src = open(fa.CURRICULUM, encoding="utf-8").read()
-    igs = {}
-    for m in re.finditer(r'\{\s*ig:\s*"((?:[^"\\]|\\.)*)"', src):
-        igs.setdefault(exact_key(m.group(1)), nfc(m.group(1)))
-    return igs
+    return {nfc(m.group(1)) for m in re.finditer(r'\{\s*ig:\s*"((?:[^"\\]|\\.)*)"', src)}
+
+
+def match_ig(wanted, igs):
+    """Exact NFC text first; letter case is only a fallback, and only when it picks one item."""
+    w = nfc(wanted)
+    if w in igs:
+        return w
+    hits = [i for i in igs if i.casefold() == w.casefold()]
+    return hits[0] if len(hits) == 1 else None
 
 
 def main():
@@ -67,7 +70,7 @@ def main():
     added, unmatched = {}, []
     for f in files:
         wanted = mapping.get(nfc(f)) or os.path.splitext(nfc(f))[0]
-        ig = igs.get(exact_key(wanted))
+        ig = match_ig(wanted, igs)
         if not ig:
             unmatched.append(f"{f}  (looked for {wanted!r})")
             continue

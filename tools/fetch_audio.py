@@ -11,8 +11,8 @@ What it does
      transcode when there is one, else the original if it is <= 150 KB).
   4. MERGES into data/audio.js:  window.AUDIO = { "<ig>": {file, author, license, source}, ... }
      Entries from other sources (e.g. tools/fetch_audio_igboapi.py) are kept
-     untouched, and only stale Lingua Libre clips (files that a previous
-     Commons entry used and nothing uses now) are deleted from audio/.
+     untouched. Stale Lingua Libre clips (used by a previous Commons entry,
+     unused now) are only LISTED; they are deleted only with --prune.
 
 Re-runnable: files already in audio/ are not downloaded again, and the
 category listing is cached in tools/.audio_cache.json for a day.
@@ -117,12 +117,14 @@ HEADER = ("/* Native-speaker audio (Wikimedia Commons / Lingua Libre and the Nká
 
 
 def load_audio_js():
-    """Return the current window.AUDIO map ({} if data/audio.js is missing)."""
+    """Return the current window.AUDIO map ({} only if data/audio.js is missing)."""
     if not os.path.exists(OUT_JS):
         return {}
     src = open(OUT_JS, encoding="utf-8").read()
     m = re.search(r"window\.AUDIO\s*=\s*(\{.*\})\s*;", src, re.S)
-    return json.loads(m.group(1)) if m else {}
+    if not m:  # never return {}: the next write would silently drop every entry
+        sys.exit("data/audio.js exists but its format is not recognised; fix it (git can restore it). Nothing was written.")
+    return json.loads(m.group(1))
 
 
 def write_audio_js(entries):
@@ -160,6 +162,8 @@ def strip_html(s):
 
 
 def main():
+    prune = "--prune" in sys.argv
+    previous = load_audio_js()  # first, so a damaged audio.js stops the run before any download
     print("Listing", CATEGORY)
     titles = list_category()
     index = {}  # normalised word -> [titles]
@@ -198,6 +202,8 @@ def main():
     os.makedirs(AUDIO_DIR, exist_ok=True)
     out, skipped = {}, []
     for ig, title in wanted.items():
+        if ig in previous and COMMONS not in previous[ig].get("source", ""):
+            continue  # another source (e.g. family recording) already covers this word: don't download an unused clip
         info = meta.get(title)
         if not info:
             skipped.append(ig)
@@ -230,24 +236,29 @@ def main():
         }
 
     # Merge: keep entries from other sources; Lingua Libre entries are replaced.
-    previous = load_audio_js()
     merged = {k: v for k, v in previous.items() if COMMONS not in v.get("source", "")}
     for k, v in out.items():
         merged.setdefault(k, v)  # never overwrite another source's entry (incl. source "parent" family recordings)
+    for k in skipped:  # the API gave no info this run: keep the old entry and its file
+        if k in previous:
+            merged.setdefault(k, previous[k])
 
-    # Remove only our own stale clips (used by an old Commons entry, unused now).
+    # Our own stale clips (used by an old Commons entry, unused now): list them, delete only with --prune.
     used = {os.path.basename(v["file"]) for v in merged.values()}
     ours_before = {os.path.basename(v["file"]) for v in previous.values() if COMMONS in v.get("source", "")}
-    for f in ours_before - used:
-        p = os.path.join(AUDIO_DIR, f)
-        if os.path.exists(p):
-            os.remove(p)
+    stale = sorted(f for f in ours_before - used if os.path.exists(os.path.join(AUDIO_DIR, f)))
+    for f in stale:
+        print(("Deleting stale clip: " if prune else "Stale clip (kept; --prune deletes it): ") + f)
+        if prune:
+            os.remove(os.path.join(AUDIO_DIR, f))
 
     write_audio_js(merged)
 
     total = sum(os.path.getsize(os.path.join(AUDIO_DIR, f)) for f in used if os.path.exists(os.path.join(AUDIO_DIR, f)))
     print(f"\nCategory files: {len(titles)}  distinct words: {len(index)}")
+    dropped = sorted(set(previous) - set(merged))
     print(f"Curriculum items: {len(items)}  Lingua Libre matched: {len(out)}  total in audio.js: {len(merged)}  unmatched: {len(unmatched)}  no small file: {len(skipped)}")
+    print(f"Entries in audio.js before: {len(previous)}  dropped by this run: {len(dropped)}" + (": " + ", ".join(dropped) if dropped else ""))
     print(f"Audio folder: {len(used)} files, {total / 1048576:.2f} MB")
     unmatched = [w for w in unmatched if w not in merged]
     if unmatched:

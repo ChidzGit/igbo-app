@@ -1,13 +1,14 @@
 /* Mmụta Igbo service worker — offline support.
-   Bump CACHE_VERSION when the app shell (css/js/icons) changes.
-   index.html and data/curriculum.js are network-first, so daily curriculum
-   updates arrive whenever the device is online without a version bump.
+   index.html, js/app.js, css/style.css and data/*.js are network-first (4 s
+   timeout, then the saved copy), so an update shows on the first open when
+   online. Bump CACHE_VERSION when a SHELL file is added or removed, or the
+   icons change; it also refreshes the offline copies.
    audio/ clips are cache-first in a separate runtime cache that survives
    version bumps, so every clip played once also works offline.
    Google Fonts (fonts.googleapis.com CSS + fonts.gstatic.com files) are
    stale-while-revalidate in their own runtime cache, so Nunito / Noto Sans
    keep working offline after the first online visit. */
-const CACHE_VERSION = "v10";
+const CACHE_VERSION = "v11";
 const AUDIO_CACHE = "mmuta-igbo-audio";
 const FONT_CACHE = "mmuta-igbo-fonts";
 const FONT_HOSTS = ["fonts.googleapis.com", "fonts.gstatic.com"];
@@ -27,7 +28,8 @@ const SHELL = [
   "icons/icon-maskable-512.png",
   "icons/apple-touch-icon.png"
 ];
-const NETWORK_FIRST = ["data/curriculum.js", "data/guides.js", "data/dialogues.js", "data/audio.js", "index.html"];
+const NETWORK_FIRST = ["data/curriculum.js", "data/guides.js", "data/dialogues.js", "data/audio.js", "index.html", "js/app.js", "css/style.css"];
+const NET_WAIT_MS = 4000;
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((p) => new Request(p, { cache: "reload" })))).then(() => self.skipWaiting()));
@@ -96,15 +98,21 @@ async function fontSWR(e) {
   return new Response("", { status: 504, statusText: "Font unavailable offline" });
 }
 
+// Network first, but never wait more than NET_WAIT_MS when a saved copy exists. Only plain
+// OK responses are saved: a redirect (e.g. a Wi-Fi login page) must not replace a good file.
 async function networkFirst(req) {
   const cache = await caches.open(CACHE);
-  try {
-    const res = await fetch(req, { cache: "no-cache" });
-    if (res && res.ok) cache.put(req, res.clone());
+  const saved = async () => (await cache.match(req, { ignoreSearch: true })) ||
+    (req.mode === "navigate" ? (await cache.match("index.html")) || (await cache.match("./")) : null);
+  const net = fetch(req, { cache: "no-cache" }).then(async (res) => {
+    if (res.ok && !res.redirected) await cache.put(req, res.clone()).catch(() => {});
     return res;
+  });
+  net.catch(() => {}); // when the saved copy wins the race, a later failure is not an error
+  try {
+    return (await Promise.race([net, new Promise((r) => setTimeout(r, NET_WAIT_MS))])) || (await saved()) || net;
   } catch (err) {
-    const hit = (await cache.match(req, { ignoreSearch: true })) ||
-      (req.mode === "navigate" ? (await cache.match("index.html")) || (await cache.match("./")) : null);
+    const hit = await saved();
     if (hit) return hit;
     throw err;
   }

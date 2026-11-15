@@ -3,8 +3,9 @@
   "use strict";
 
   const C = window.CURRICULUM;
-  const STORE_KEY = "mmuta-igbo-v1";
+  const STORE_KEY = "mmuta-igbo-v1", BACKUP_KEY = STORE_KEY + "-backup";
   const app = document.getElementById("app");
+  if (!C || !C.sections) { app.innerHTML = '<p class="text-body">Could not load the lessons. Check your connection and reload the page.</p>'; return; }
   const SRS_DAYS = [0, 1, 2, 4, 7, 14];
   const DAILY_LEN = 10;
 
@@ -12,6 +13,7 @@
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const shuffle = (a) => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
   const pick = (a, n) => shuffle(a).slice(0, n);
+  const memo = (f) => { const m = new Map(); return (s) => { let r = m.get(s); if (r === undefined) { r = f(s); m.set(s, r); } return r; }; }; // pure string -> string helpers used in hot loops
   const today = () => dayKey(new Date());
   function dayKey(d) { return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
   function addDays(key, n) { const [y, m, d] = key.split("-").map(Number); const dt = new Date(y, m - 1, d); dt.setDate(dt.getDate() + n); return dayKey(dt); }
@@ -55,27 +57,22 @@
   // dot-less answer is accepted with a warning.
   const TONES = /[̀́̂̄̌]/g;
   const DOTS = /[̣̇]/g;
-  function strictKey(s) { return String(s).normalize("NFD").replace(TONES, "").toLowerCase().replace(/[^\p{L}̣̇]/gu, "").normalize("NFC"); }
+  const strictKey = memo((s) => String(s).normalize("NFD").replace(TONES, "").toLowerCase().replace(/[^\p{L}̣̇]/gu, "").normalize("NFC"));
   function looseKey(s) { return strictKey(s).normalize("NFD").replace(DOTS, ""); }
   const listenUrl = (w) => "https://nkowaokwu.com/search?word=" + encodeURIComponent(String(w).replace(/[?!.,…]/g, "").trim());
 
   /* ───────────── native-speaker audio (Lingua Libre via Commons + Nkọwa okwu dataset, data/audio.js) ───────────── */
   const AUDIO = (window.AUDIO && typeof window.AUDIO === "object") ? window.AUDIO : {};
-  // Exact lookup (tone marks kept, NFC) first; the tone-stripped key is only a fallback.
-  // Family recordings (source "parent") always win. Items with noAudioFallback (tone pairs)
-  // never borrow another tone's clip: no sound is better than the wrong sound.
+  // Exact lookup only (tone marks kept, NFC): no sound is better than another tone's clip.
+  // Family recordings (source "parent") always win.
   const nfc = (s) => String(s).normalize("NFC");
-  const audioExact = {}, audioByKey = {};
+  const audioExact = {};
   Object.keys(AUDIO).forEach((k) => { if (AUDIO[k] && AUDIO[k].file) audioExact[nfc(k)] = AUDIO[k]; });
-  Object.keys(AUDIO).forEach((k) => { const a = AUDIO[k]; if (a && a.source !== "parent") audioByKey[strictKey(k)] = a; });
-  Object.keys(AUDIO).forEach((k) => { const a = AUDIO[k]; if (a && a.source === "parent") audioByKey[strictKey(k)] = a; });
   function audioFor(it) {
     if (!it) return null;
     const words = [it.ig, ...(it.alt || [])];
     for (const w of words) { const a = audioExact[nfc(w)]; if (a && a.source === "parent") return a; }
     for (const w of words) { const a = audioExact[nfc(w)]; if (a) return a; }
-    if (it.noAudioFallback) return null;
-    for (const w of words) { const a = audioByKey[strictKey(w)]; if (a && a.file) return a; }
     return null;
   }
   // One shared, never-attached Audio element (no native controls bar). Every 🔊 press
@@ -117,7 +114,6 @@
     if (a) return `<button type="button" class="mi-speaker" data-audio="${esc(a.file)}" title="Play native speaker audio" aria-label="Play ${esc(it.ig)}">${ICON.speaker}</button>${badge ? `<span class="mi-badge mi-badge--native text-label" title="Recorded by a native speaker">native speaker</span>` : ""}`;
     return `<a class="mi-speaker mi-speaker--link" href="${listenUrl(it.ig)}" target="_blank" rel="noopener" title="Hear it on Nkọwa okwu" aria-label="Hear ${esc(it.ig)} on Nkọwa okwu (opens a new tab)">${ICON.speaker}</a>`;
   }
-  function listenBtn(it) { return speakerBtn(it, true); }
   // WordRow: Igbo + flag, English (· section), optional strength meter, speaker.
   function wordRow(it, sub, strength) {
     const side = (strength === undefined ? "" : `<span class="mi-strength" title="Strength ${strength}/5" aria-label="Strength ${strength} of 5">${[1, 2, 3, 4, 5].map((n) => `<i class="${n <= strength ? "is-on" : ""}"></i>`).join("")}</span>`) + speakerBtn(it, false);
@@ -134,7 +130,7 @@
   C.sections.forEach((sec) => sec.lessons.forEach((les, li) => {
     allLessons.push({ sec, les, li });
     les.items.forEach((it) => {
-      it._key = les.id + "|" + it.ig;
+      it._key = it.ig; // ig is unique across the curriculum, so progress survives a word moving between lessons
       Object.defineProperty(it, "_ctx", { value: { les, sec }, enumerable: false });
       itemIndex[it._key] = { item: it, lesson: les, section: sec };
     });
@@ -143,8 +139,21 @@
 
   /* ───────────── state ───────────── */
   const defaults = () => ({ xp: 0, streak: 0, lastActive: null, completed: {}, levels: {}, nodes: {}, words: {}, daily: {}, xpByDay: {}, goal: 30, seenVersion: null, speakOn: true, speakAuto: true, autoAudio: true });
-  let S;
-  try { S = Object.assign(defaults(), JSON.parse(localStorage.getItem(STORE_KEY) || "{}")); } catch (e) { S = defaults(); }
+  // Shape check for saved or imported progress: false when a field has the wrong type (such data would crash the app or print junk).
+  function okState(d) {
+    const o = (v) => !!v && typeof v === "object" && !Array.isArray(v), n = (v) => typeof v === "number" && isFinite(v);
+    const each = (v, f) => v === undefined || (o(v) && Object.values(v).every(f));
+    return o(d) && n(d.xp) && o(d.completed) && o(d.words) && ["streak", "goal"].every((k) => d[k] === undefined || n(d[k])) && (d.goal === undefined || d.goal > 0)
+      && each(d.words, (w) => o(w) && Number.isInteger(w.s) && w.s >= 0 && w.s <= 5) && each(d.completed, o) && each(d.nodes, o)
+      && each(d.levels, (l) => o(l) && o(l.r) && (l.carry === undefined || Array.isArray(l.carry)))
+      && each(d.daily, (x) => o(x) && n(x.score) && n(x.total)) && each(d.xpByDay, n);
+  }
+  let S = defaults(), rawSaved = null;
+  try { rawSaved = localStorage.getItem(STORE_KEY); if (rawSaved) { const d = JSON.parse(rawSaved); if (!okState(d)) throw new Error("bad shape"); S = Object.assign(defaults(), d); } }
+  catch (e) {
+    S = defaults();
+    if (rawSaved) { try { localStorage.setItem(BACKUP_KEY, rawSaved); } catch (e2) { /* nothing more we can do */ } toast("Your saved progress could not be read. A copy was kept (More, Restore)."); }
+  }
 
   /* ───────────── levels (work packages A/B): data-driven, 3 levels per skill now, 5 later ─────────────
      Switch to 5 levels: set `levelsPerSkill: 5` in data/curriculum.js (or change LEVELS_PER_SKILL below).
@@ -154,11 +163,11 @@
   const LEVELS_PER_SKILL = Math.max(1, Math.min(5, Math.round(+C.levelsPerSkill) || 3));
   // Level template table: all 5 Duolingo-style levels. With 3 levels we use meet / build / recap.
   const LEVEL_DEFS = {
-    meet:    { name: "Meet",    xp: 10, recipe: "Inline NEW WORD items, then recognition (meaning, sentence bank), small fill-ins, 1 match; ends with 2 HARD en->ig items" },
-    practise:{ name: "Practise", xp: 10, recipe: "Second group of new words inline, recognition + bank + fill-in, 1 match; 2 HARD" },
-    build:   { name: "Build",   xp: 10, recipe: "Gap-fills, longer sentences (bank up to 8 tiles), typing, 1 match; 2 HARD typed" },
-    produce: { name: "Produce", xp: 10, recipe: "Mostly gap-fill + typing + bank, only a few meaning items; 3 HARD typed (decoys grammar-confusable)" },
-    recap:   { name: "Recap",   xp: 20, recipe: "Banner 'Try the hardest exercises', typed / gap-fill / bank only, previous mistakes, no matching, no gear-change card" }
+    meet:    { name: "Meet",    xp: 10 },
+    practise:{ name: "Practise", xp: 10 },
+    build:   { name: "Build",   xp: 10 },
+    produce: { name: "Produce", xp: 10 },
+    recap:   { name: "Recap",   xp: 20 }
   };
   const LEVEL_SETS = { 1: ["recap"], 2: ["meet", "recap"], 3: ["meet", "build", "recap"], 4: ["meet", "practise", "build", "recap"], 5: ["meet", "practise", "build", "produce", "recap"] };
   // levelsFor(lesson): ordered level keys for a skill node (letters lessons: one level; D/H hook: path nodes read this).
@@ -169,7 +178,10 @@
     const done = keys.filter((k) => r[k]).length;
     return { keys, done, total: keys.length, next: keys.find((k) => !r[k]) || null, complete: done === keys.length };
   }
-  // Migration (idempotent): an old completed lesson => every level done. Never touches S.completed.
+  // Word progress used to be keyed "lessonId|ig"; it is now keyed by "ig" alone.
+  const igOf = (k) => String(k).slice(String(k).indexOf("|") + 1);
+  // Migration (idempotent): an old completed lesson => every level done (never touches S.completed);
+  // old "lessonId|ig" word and carry keys => "ig", keeping per ig the strongest record (then the most recent).
   function migrateState() {
     if (!S.levels || typeof S.levels !== "object") S.levels = {};
     if (!S.nodes || typeof S.nodes !== "object") S.nodes = {}; // optional path nodes: practice "pr:<unit>:<n>", unit review "ur:<unit>", dialogues "dlg-..." -> { n, best, date, passed? }
@@ -180,9 +192,17 @@
       const r = {}; Object.keys(LEVEL_DEFS).forEach((k) => { r[k] = { acc: c.best || 0, best: c.best || 0, n: c.times || 1, date: c.date || null, migrated: true }; });
       S.levels[id] = { r, carry: [], migrated: true };
     });
+    const words = {};
+    Object.keys(S.words).forEach((k) => { const g = igOf(k), a = S.words[k], b = words[g]; if (!b || a.s > b.s || (a.s === b.s && (a.last || "") > (b.last || ""))) words[g] = a; });
+    S.words = words;
+    Object.values(S.levels).forEach((l) => { if (Array.isArray(l.carry)) l.carry = [...new Set(l.carry.map(igOf))]; });
   }
   migrateState();
-  function save() { try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch (e) { /* storage blocked: progress lives for this tab only */ } }
+  let saveWarned = false;
+  function save() {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); }
+    catch (e) { if (!saveWarned) { saveWarned = true; toast("This browser can't save your progress. Use Export to keep a copy."); } }
+  }
   function liveStreak() { if (!S.lastActive) return 0; return (S.lastActive === today() || S.lastActive === addDays(today(), -1)) ? S.streak : 0; }
   function markActive() {
     const t = today();
@@ -192,9 +212,10 @@
   }
   function addXp(n) { S.xp += n; S.xpByDay[today()] = (S.xpByDay[today()] || 0) + n; }
   function grade(key, ok) {
-    const w = S.words[key] || { s: 0, seen: 0, wrong: 0 };
+    const w = S.words[key] || { s: 0, seen: 0, wrong: 0 }, again = w.last === today();
     w.seen++; w.last = today();
-    if (ok) w.s = Math.min(5, w.s + 1); else { w.s = Math.max(0, w.s - 2); w.wrong++; }
+    // Strength counts days, not answers: several right answers in one session raise it once.
+    if (ok) { if (!again) w.s = Math.min(5, w.s + 1); } else { w.s = Math.max(0, w.s - 2); w.wrong++; }
     w.due = addDays(today(), ok ? SRS_DAYS[w.s] : 0);
     S.words[key] = w;
   }
@@ -215,14 +236,14 @@
   function learnedItems() { return allLessons.flatMap((x) => learnedOf(x.les).map((it) => ({ it, x }))); }
 
   /* ───────────── exercise builders ───────────── */
-  function poolFor(sec) { return sec.lessons.flatMap((l) => l.items); }
   /* Plausible wrong answers. Candidates are always real curriculum items/tokens, ranked by
      how easy they are to confuse with the answer; we pick n at random from the best ~6. */
-  const ALL_ITEMS = () => Object.values(itemIndex).map((v) => v.item);
+  let allItems = null;
+  const ALL_ITEMS = () => allItems || (allItems = Object.values(itemIndex).map((v) => v.item));
   // Plain form for comparing: no tones, no dots, no punctuation, lower case, single spaces.
-  const plain = (s) => String(s).normalize("NFD").replace(TONES, "").replace(DOTS, "").toLowerCase().replace(/[^\p{L}\s]/gu, "").replace(/\s+/g, " ").trim();
+  const plain = memo((s) => String(s).normalize("NFD").replace(TONES, "").replace(DOTS, "").toLowerCase().replace(/[^\p{L}\s]/gu, "").replace(/\s+/g, " ").trim());
   // Text as shown, ignoring only case/punctuation/spacing ("Ọ dị mma" == "Ọ dị mma.").
-  const shown = (s) => String(s).normalize("NFC").toLowerCase().replace(/[^\p{L}\p{N}\p{M}\s]/gu, "").replace(/\s+/g, " ").trim();
+  const shown = memo((s) => String(s).normalize("NFC").toLowerCase().replace(/[^\p{L}\p{N}\p{M}\s]/gu, "").replace(/\s+/g, " ").trim());
   // English meanings: "goodbye / see you; (formal)" -> parts {goodbye, see you}. Used so that two items that
   // mean the same thing are never offered as right-vs-wrong, and either is accepted when typing.
   const enNorm = (s) => String(s).toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim();
@@ -244,6 +265,10 @@
     if (!enKeyIndex) { enKeyIndex = new Map(); ALL_ITEMS().forEach((p) => { if (p._ctx.les.type === "letters") return; const k = enKey(p.en); if (!enKeyIndex.has(k)) enKeyIndex.set(k, []); enKeyIndex.get(k).push(p); }); }
     return enKeyIndex.get(enKey(it.en)) || [it];
   }
+  // Every accepted Igbo answer: the item, its alternatives, and any item with exactly the same English meaning (goodbye: Ka ọ dị / Ka ọmesịa).
+  const answersFor = (it) => sameEnItems(it).flatMap((p) => [p.ig, ...(p.alt || [])]).concat(it.ig, it.alt || []);
+  // Typed answer: "strict" (dots right), "loose" (only the dots under ị ọ ụ ṅ missing) or null (wrong). Tone marks never count.
+  const typedGrade = (it, v) => { const a = answersFor(it); return a.some((x) => strictKey(x) === strictKey(v)) ? "strict" : a.some((x) => looseKey(x) === looseKey(v)) ? "loose" : null; };
   // Split on a separator outside parentheses.
   function splitTop(s, sep) { const out = []; let d = 0, cur = ""; for (const ch of String(s)) { if (ch === "(") d++; else if (ch === ")") d = Math.max(0, d - 1); if (ch === sep && !d) { out.push(cur); cur = ""; } else cur += ch; } out.push(cur); return out.map((x) => x.trim()); }
   // English prompt for en->ig exercises: first meaning big, the rest small as a hint.
@@ -256,11 +281,18 @@
   const cleanTok = (t) => String(t).normalize("NFC").toLowerCase().replace(/[.,!?;:…"“”]+$/u, "").replace(/^["“”]+/u, "");
   function editSim(a, b) {
     if (!a.length || !b.length) return 0;
-    let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+    let prev = new Uint16Array(b.length + 1), cur = new Uint16Array(b.length + 1); // two reused rows: this runs ~1000x per question
+    for (let j = 0; j <= b.length; j++) prev[j] = j;
     for (let i = 1; i <= a.length; i++) {
-      const cur = [i];
-      for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-      prev = cur;
+      cur[0] = i;
+      const ca = a.charCodeAt(i - 1);
+      for (let j = 1; j <= b.length; j++) {
+        let m = prev[j - 1] + (ca === b.charCodeAt(j - 1) ? 0 : 1);
+        if (prev[j] + 1 < m) m = prev[j] + 1;
+        if (cur[j - 1] + 1 < m) m = cur[j - 1] + 1;
+        cur[j] = m;
+      }
+      const t = prev; prev = cur; cur = t;
     }
     return 1 - prev[b.length] / Math.max(a.length, b.length);
   }
@@ -286,11 +318,11 @@
     return s;
   }
   const numOf = (it) => { const m = /^\s*([\d,]+)/.exec(it.en); return m ? +m[1].replace(/,/g, "") : null; };
+  const kindCache = new Map();
   function kindOf(it) {
-    const c = it._ctx;
-    if (c && c.les.type === "letters") return "letter";
-    if (numOf(it) !== null) return "number";
-    return c ? c.sec.id : "";
+    let k = kindCache.get(it);
+    if (k === undefined) { const c = it._ctx; k = c && c.les.type === "letters" ? "letter" : numOf(it) !== null ? "number" : c ? c.sec.id : ""; kindCache.set(it, k); }
+    return k;
   }
   // Random pick without replacement that favours the best-ranked candidates.
   function pickRanked(list, n) {
@@ -366,19 +398,17 @@
     return pickRanked(top, n);
   }
   if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) window.__mmutaDebug = { distract, bankDecoys, items: ALL_ITEMS, get R() { return R; }, get S() { return S; }, buildLevel: (id, k) => { const x = findLesson(id); return buildLevel(x.sec, x.les, k); }, findLesson, startLevel: (id, k) => startLevel(findLesson(id), k) };
-  function mk(type, item, sec, les) { return { type, item, pool: poolFor(sec), lesson: les, letters: les.type === "letters" }; }
+  function mk(type, item, sec, les) { return { type, item, lesson: les, letters: les.type === "letters" }; }
   const CAP = 15; // exercises in a fresh lesson, before re-queued mistakes
   const letterWord = (it) => { const w = String(it.ex || "").split(/\s+[—–-]\s+/)[0].trim(); return plain(w).startsWith(plain(it.ig)) ? w : ""; }; // only real example words that start with the letter
   const primaryType = (les) => les.type === "letters" ? "mc-lhear" : "mc-ig2en";
-  // One extra exercise type per item (never two of the same kind): sentences of 3-8 words get a bank OR a
-  // multiple-choice, typing only for answers of up to 6 words, longer ones rely on "choose the meaning".
+  // Extra exercise types an item can take (one is picked per item); the bank/typing rules are typeOpts, the same as in the levels.
+  // Sentences of more than 8 words get none: they rely on "choose the meaning".
   function extraTypes(item, les) {
     if (les.type === "letters") return letterWord(item) ? ["mc-lword"] : [];
-    const n = wordCount(item.ig), blank = item.ig.includes("…");
-    if (n > 8) return [];
-    const t = ["mc-en2ig"];
-    if (n <= 6) t.push("type");
-    return n >= 2 && !blank ? ["bank", "mc-en2ig"] : t;
+    if (wordCount(item.ig) > 8) return [];
+    const o = typeOpts(item);
+    return ["mc-en2ig", ...(o.bank ? ["bank"] : []), ...(o.type ? ["type"] : [])];
   }
   function typePicker() {
     let speak = 0;
@@ -406,7 +436,7 @@
     }
     const matchEx = () => { const m = matchSet(items, 5); return m.length >= 2 ? { type: "match", items: m, lesson: les } : null; };
     if (!repeat) {
-      // New = not met before in another lesson (keys are per lesson, so compare the Igbo text).
+      // New = not met before in another lesson.
       const met = new Set();
       Object.values(itemIndex).forEach((v) => { if (v.lesson !== les && S.words[v.item._key]) met.add(shown(v.item.ig)); });
       const m = matchEx();
@@ -426,17 +456,16 @@
   }
 
   /* ───────────── level builder (WP B) ───────────── */
-  // Exercise instruction texts (fixed catalogue). TODO(G): the types marked "G" are registered here but built/rendered by the next pass via EXT.
+  // Exercise instruction texts (fixed catalogue).
   const INSTR = {
     "new-word": "Select the correct meaning", "mc-ig2en": "Select the correct meaning", "mc-en2ig": "Select the correct Igbo",
     "bank": "Translate this sentence", "type": "Write this in Igbo", "match": "Tap the pairs", "speak": "Speak this sentence",
     "fill-blank": "Fill in the blank",
-    /* G: */ "bank-en": "Write this in English", "listen-tap": "Tap what you hear", "listen-mc": "What did you hear?", "type-blank": "Type the missing word",
-    "pattern": "Select the missing word", "reply": "Complete the chat", "tf": "True or false?", "next-line": "What comes next?"
+    "bank-en": "Write this in English", "listen-tap": "Tap what you hear", "listen-mc": "What did you hear?",
+    "pattern": "Select the missing word", "next-line": "What comes next?"
   };
   // Extension registry for new exercise types (G/I): EXT[type] = { render(ex) -> {body, foot?}, bind(ex) }. Call submit(ok, solution) to grade.
   const EXT = {};
-  window.__mmutaExt = EXT; // hook for G/I
   const typeOpts = (it) => { const n = wordCount(it.ig), b = it.ig.includes("…"); return { bank: n >= 2 && n <= 8 && !b, type: n <= 6 && !b, "fill-blank": n >= 3 && n <= 8 && !b }; };
   const isMcType = (t) => t.startsWith("mc") || t === "new-word" || t === "fill-blank";
 
@@ -669,7 +698,7 @@
   let R = null; // current run
   function startRun(opts) {
     if (!opts.queue.length) { toast("Finish a lesson first to unlock this!"); return; }
-    R = Object.assign({ i: 0, correct: 0, wrong: 0, answered: 0, shownMe: 0, failed: [], reviewDone: false, carryOk: new Set(), start: Date.now(), firstTry: {}, missed: new Map(), maxPct: 0 }, opts);
+    R = Object.assign({ i: 0, correct: 0, wrong: 0, answered: 0, failed: [], reviewDone: false, carryOk: new Set(), start: Date.now(), firstTry: {}, missed: new Map(), maxPct: 0 }, opts);
     if (R.level) R.carryIn = new Set(((S.levels[R.lessonId] || {}).carry) || []);
     document.body.classList.add("in-lesson");
     renderStep();
@@ -700,7 +729,7 @@
     if (!ex) return finishRun();
     R.state = { answered: false };
     const flag = (it) => it && it.unsure ? flagHtml(true) : "";
-    const listen = (it) => listenBtn(it);
+    const listen = (it) => speakerBtn(it, true);
     const btn = (id, label, extra) => `<button class="mi-btn mi-btn--block text-button${extra ? " " + extra : ""}" id="${id}">${label}</button>`;
     let body = "", foot = btn("check", "Check").replace(">Check", " disabled>Check");
     const badges = [];
@@ -709,7 +738,6 @@
     if (ex.hard) badges.push(["hard", "Hard"]);
     if (ex.prev || ex.reviewEx) badges.push(["prev", "Previous mistake"]);
     const head = (label) => (badges.length ? `<div class="mi-ex-meta">${badges.map(([c, t]) => `<span class="mi-badge mi-badge--${c} text-label">${t}</span>`).join("")}</div>` : "") + `<p class="mi-prompt text-title">${label}</p>`;
-    const choiceHtml = (opts, cls) => `<div class="mi-choices">${opts.map((o, k) => `<button class="mi-choice text-option" data-v="${esc(o.v)}"><span class="mi-choice-key text-caption" aria-hidden="true">${k + 1}</span><span class="mi-choice-text${o.ig ? " mi-ig" : ""}">${esc(o.v)}</span></button>`).join("")}</div>`;
 
     if (EXT[ex.type]) {
       const r = EXT[ex.type].render(ex, { head, btn, esc, listen });
@@ -743,8 +771,7 @@
       }
       R.state.correct = correct; R.state.solution = correct;
       body = `${head(label)}
-        <div class="mi-prompt-word">${prompt}</div>
-        <div class="mi-choices">${opts.map((o, k) => `<button class="mi-choice text-option" data-v="${esc(o)}"><span class="mi-choice-key text-caption" aria-hidden="true">${k + 1}</span><span class="mi-choice-text mi-ig">${esc(o)}</span></button>`).join("")}</div>`;
+        <div class="mi-prompt-word">${prompt}</div>${mcMarkup(opts, true)}`;
     } else if (ex.type === "fill-blank") {
       const it = ex.item, toks = it.ig.split(/\s+/);
       const cand = toks.map((t, k) => k).filter((k) => cleanTok(toks[k]) && !toks[k].includes("…"));
@@ -754,7 +781,7 @@
       R.state.correct = ans; R.state.solution = it.ig;
       body = `${head(INSTR["fill-blank"])}<div class="mi-prompt-word">${enPromptHtml(it.en)}</div>
         <p class="mi-fill mi-ig text-word">${toks.map((t, j) => j === k ? '<span class="mi-blank" aria-label="blank">&nbsp;</span>' : esc(t)).join(" ")}</p>
-        ${choiceHtml(opts.map((v) => ({ v, ig: true })))}`;
+        ${mcMarkup(opts, true)}`;
     } else if (ex.type === "mc-ig2en" || ex.type === "mc-en2ig" || ex.type === "new-word") {
       const it = ex.item, toEn = ex.type !== "mc-en2ig";
       const field = toEn ? "en" : "ig";
@@ -764,7 +791,7 @@
       if (ex.type === "new-word") foot = btn("check", "Check").replace(">Check", " disabled>Check") + `<button class="mi-btn mi-btn--secondary mi-btn--block text-button mi-mt-2" id="showme" type="button">Show me</button>`;
       body = `${head(label)}
         <div class="mi-prompt-word">${toEn ? `<span class="text-word mi-ig">${esc(it.ig)}</span>` + listen(it) + flag(it) : enPromptHtml(it.en)}</div>
-        <div class="mi-choices">${opts.map((o, k) => `<button class="mi-choice text-option" data-v="${esc(o[field])}"><span class="mi-choice-key text-caption" aria-hidden="true">${k + 1}</span><span class="mi-choice-text${toEn ? "" : " mi-ig"}">${esc(o[field])}</span></button>`).join("")}</div>`;
+        ${mcMarkup(opts.map((o) => o[field]), !toEn)}`;
     } else if (ex.type === "type") {
       const it = ex.item;
       body = `${head(INSTR.type)}
@@ -775,12 +802,7 @@
     } else if (ex.type === "bank") {
       const it = ex.item;
       const tokens = it.ig.split(/\s+/).map(cleanTok).filter(Boolean); // lower-case, no final punctuation: no capital giveaway
-      R.state.tokens = tokens; R.state.built = [];
-      R.state.tiles = shuffle([...tokens, ...bankDecoys(it, tokens, Math.max(0, Math.min(2, 8 - tokens.length)))]); // 3-8 tiles, 1-2 decoys
-      body = `${head(INSTR.bank)}
-        <div class="mi-prompt-word">${enPromptHtml(it.en)}</div>
-        <div class="mi-bank-answer mi-ig" id="built" aria-label="Your sentence"></div>
-        <div class="mi-bank mi-ig">${R.state.tiles.map((t, k) => `<button class="mi-tile text-option" data-t="${k}">${esc(t)}</button>`).join("")}</div>`;
+      body = bankMarkup({ head }, INSTR.bank, enPromptHtml(it.en), tokens, bankDecoys(it, tokens, Math.max(0, Math.min(2, 8 - tokens.length))), " mi-ig"); // 3-8 tiles, 1-2 decoys
     } else if (ex.type === "speak") {
       const it = ex.item;
       body = `${head(INSTR.speak)}
@@ -847,22 +869,14 @@
         ta.selectionStart = ta.selectionEnd = s + b.dataset.k.length; ta.focus(); ta.oninput();
       });
       check.onclick = () => {
-        // any item with exactly the same English meaning is also right (goodbye: Ka ọ dị / Ka ọmesịa)
-        const answers = sameEnItems(ex.item).flatMap((p) => [p.ig, ...(p.alt || [])]).concat(ex.item.ig, ex.item.alt || []);
-        const v = ta.value;
-        const strict = answers.some((a) => strictKey(a) === strictKey(v));
-        const loose = !strict && answers.some((a) => looseKey(a) === looseKey(v));
+        const g = typedGrade(ex.item, ta.value);
         ta.disabled = true;
-        ta.classList.add(strict || loose ? "is-correct" : "is-wrong");
-        submit(strict || loose, ex.item.ig, loose ? "Almost! Watch the dots: " : null);
+        ta.classList.add(g ? "is-correct" : "is-wrong");
+        submit(!!g, ex.item.ig, g === "loose" ? "Almost! Watch the dots: " : null);
       };
     }
     if (ex.type === "bank") {
-      bindBank((b) => {
-        // any word order/answer that matches the item, its alternatives or an item with the same English is right
-        const built = shown(b), answers = sameEnItems(ex.item).flatMap((p) => [p.ig, ...(p.alt || [])]).concat(ex.item.ig, ex.item.alt || []);
-        return answers.some((a) => shown(a) === built);
-      }, ex.item.ig);
+      bindBank((b) => answersFor(ex.item).some((a) => shown(a) === shown(b)), ex.item.ig);
     }
     if (ex.type === "speak") bindSpeak(ex);
     if (ex.type === "match") {
@@ -982,7 +996,7 @@
     if (!ok && R.mode !== "daily" && R.mode !== "dialogue" && firstAttempt && !ex.reviewEx && !ex.extra) {
       if (!R.failed.some((f) => f.item === ex.item)) R.failed.push(ex);
       const at = Math.min(R.queue.length, R.i + 1 + 4 + Math.floor(Math.random() * 3));
-      R.queue.splice(at, 0, { type: altType(ex), item: ex.item, pool: ex.pool, lesson: ex.lesson, letters: ex.letters, reask: true, extra: true });
+      R.queue.splice(at, 0, { type: altType(ex), item: ex.item, lesson: ex.lesson, letters: ex.letters, reask: true, extra: true });
     }
     if (!ok) R.missed.set(ex.item._key, ex.item);
     if (R.mode === "daily") R.firstTry[R.i] = ok;
@@ -1021,7 +1035,7 @@
 
   function showMe(ex) {
     if (R.state.answered) return;
-    R.state.answered = true; R.shownMe++;
+    R.state.answered = true;
     app.querySelectorAll(".mi-choices .mi-choice").forEach((b) => {
       b.disabled = true;
       if (b.dataset.v === R.state.correct) { b.classList.add("is-correct"); b.insertAdjacentHTML("beforeend", `<span class="mi-choice-mark">${ICON.check}</span>`); }
@@ -1129,6 +1143,11 @@
     if (pm) pm.onclick = () => startRun({ mode: "practice", queue: buildPractice(missed) });
   }
 
+  // The next unfinished level of a skill; a finished skill gets a plain practice quiz.
+  function playSkill(x) {
+    const np = nodeProgress(x.les);
+    if (np.next) startLevel(x, np.next); else startRun({ mode: "lesson", lessonId: x.les.id, queue: buildLesson(x.sec, x.les, { repeat: true }) });
+  }
   function startLevel(x, key) {
     const keys = levelsFor(x.les);
     startRun({ mode: "lesson", lessonId: x.les.id, level: key, levelIdx: keys.indexOf(key), levelTotal: keys.length, queue: buildLevel(x.sec, x.les, key) });
@@ -1268,11 +1287,26 @@
     const t = sheetTrigger; sheetTrigger = null;
     if (!noFocus && t && document.contains(t)) t.focus();
   }
+  // In-page yes/no (no window.confirm). Reuses the sheet slot, so Escape, Tab trapping and focus return already work.
+  function confirmBox(title, text, okLabel, onOk) {
+    closeSheet(true);
+    const el = document.createElement("div");
+    el.className = "mi-pop";
+    el.innerHTML = `<div class="mi-pop-scrim" data-close></div><div class="mi-pop-card" role="alertdialog" aria-modal="true" aria-labelledby="cf-t">
+      <h2 class="text-title" id="cf-t">${esc(title)}</h2><p class="text-gloss">${esc(text)}</p>
+      <button class="mi-btn mi-btn--block text-button" id="cf-ok">${esc(okLabel)}</button>
+      <button class="mi-btn mi-btn--secondary mi-btn--block text-button" data-close>Cancel</button></div>`;
+    document.body.appendChild(el);
+    sheetEl = el; sheetTrigger = null;
+    el.querySelectorAll("[data-close]").forEach((b) => b.onclick = () => closeSheet());
+    document.getElementById("cf-ok").onclick = () => { closeSheet(true); onOk(); };
+    document.getElementById("cf-ok").focus();
+  }
   function openSheet(n, trigger) {
     closeSheet(true);
     const st = nodeState(n), sec = n.sec, rec = S.nodes[n.id], guide = `<button class="mi-btn mi-btn--secondary mi-btn--block text-button mi-mt-2" id="pop-guide">${ICON.book}Guidebook</button>`;
     let kind = "", title = "", meta = "", btns = "";
-    const best = rec ? `<p class="text-caption mi-muted">Best: ${rec.best}% · done ${rec.n}×</p>` : "";
+    const best = rec ? `<p class="text-caption mi-muted">Best: ${esc(rec.best)}% · done ${esc(rec.n)}×</p>` : "";
     if (n.kind === "skill") {
       const np = nodeProgress(n.les);
       kind = "Lesson · " + sec.title; title = n.les.title;
@@ -1309,8 +1343,7 @@
     if (q("pop-guide")) q("pop-guide").onclick = () => { closeSheet(true); openGuide(sec.id); };
     if (q("pop-go")) q("pop-go").onclick = () => {
       closeSheet(true);
-      if (n.kind === "skill") { const np = nodeProgress(n.les), x = findLesson(n.id); if (np.next) startLevel(x, np.next); else startRun({ mode: "lesson", lessonId: n.les.id, queue: buildLesson(sec, n.les, { repeat: true }) }); }
-      else startNode(n);
+      if (n.kind === "skill") playSkill(findLesson(n.id)); else startNode(n);
     };
     if (q("pop-words")) q("pop-words").onclick = () => { closeSheet(true); lessonIntro(findLesson(n.id)); };
     el.querySelectorAll("[data-lv]").forEach((b) => b.onclick = () => { closeSheet(true); startLevel(findLesson(n.id), b.dataset.lv); });
@@ -1458,18 +1491,18 @@
 
   function lessonIntro(x) {
     const { sec, les } = x;
-    const rec = S.completed[les.id];
+    const rec = S.completed[les.id], np = nodeProgress(les);
     app.innerHTML = `<button class="mi-link text-button" id="back">${ICON.back}Back</button>
       <div class="mi-card"><p class="text-label mi-muted">${esc(sec.title)} · <span class="mi-ig">${esc(sec.igTitle)}</span></p>
       <h1 class="text-title">${esc(les.title)}</h1>
       ${les.tip ? `<div class="mi-inset text-gloss"><b>Tip:</b> ${esc(les.tip)}</div>` : ""}
-      <p class="text-caption mi-muted mi-mt-3">${les.items.length} ${les.type === "letters" ? "letters" : "words & phrases"}${rec ? ` · completed ${rec.times}× · best ${rec.best}%` : ""}</p>
-      <p class="text-caption mi-muted mi-mt-2">Levels: ${nodeProgress(les).keys.map((k) => levelName(k) + (S.levels[les.id] && S.levels[les.id].r[k] ? " ✓" : "")).join(" · ")}</p>
-      <button class="mi-btn mi-btn--block text-button" id="start">${rec ? "Practise" : "Start lesson"}</button>
-      ${nodeProgress(les).keys.length > 1 ? `<div class="mi-btnrow mi-mt-3">${nodeProgress(les).keys.map((k, n) => `<button class="mi-btn mi-btn--secondary mi-btn--small text-button" data-lv="${k}">Level ${n + 1}</button>`).join("")}</div>` : ""}</div>
+      <p class="text-caption mi-muted mi-mt-3">${les.items.length} ${les.type === "letters" ? "letters" : "words & phrases"}${rec ? ` · completed ${esc(rec.times)}× · best ${esc(rec.best)}%` : ""}</p>
+      <p class="text-caption mi-muted mi-mt-2">Levels: ${np.keys.map((k) => levelName(k) + (S.levels[les.id] && S.levels[les.id].r[k] ? " ✓" : "")).join(" · ")}</p>
+      <button class="mi-btn mi-btn--block text-button" id="start">${np.next ? (np.done ? "Continue" : "Start lesson") : "Practise"}</button>
+      ${np.keys.length > 1 ? `<div class="mi-btnrow mi-mt-3">${np.keys.map((k, n) => `<button class="mi-btn mi-btn--secondary mi-btn--small text-button" data-lv="${k}">Level ${n + 1}</button>`).join("")}</div>` : ""}</div>
       <div class="mi-card mi-card--rows"><h2 class="text-heading">In this lesson</h2>${les.items.map((it) => wordRow(it, it.en)).join("")}</div>`;
     document.getElementById("back").onclick = () => go("home");
-    document.getElementById("start").onclick = () => startRun({ mode: "lesson", lessonId: les.id, queue: buildLesson(sec, les, { repeat: true }) });
+    document.getElementById("start").onclick = () => playSkill(x);
     app.querySelectorAll("[data-lv]").forEach((b) => b.onclick = () => startLevel(x, b.dataset.lv));
   }
 
@@ -1538,6 +1571,7 @@
     const learned = learnedItems().length, total = Object.keys(itemIndex).length;
     const unsure = Object.values(itemIndex).filter((v) => v.item.unsure).length;
     const clips = Object.entries(AUDIO).sort((a, b) => a[0].localeCompare(b[0]));
+    let backup = null; try { backup = localStorage.getItem(BACKUP_KEY); } catch (e) { /* storage blocked */ }
     app.innerHTML = `<h1 class="text-title">More</h1>
       <div class="mi-card"><h2 class="text-heading">Your progress</h2>
         <p class="text-body">${S.xp} XP · ${liveStreak()}-day streak · ${Object.keys(S.completed).length}/${allLessons.length} lessons · ${learned}/${total} words</p>
@@ -1574,7 +1608,9 @@
         <div class="mi-btnrow">
           <button class="mi-btn mi-btn--secondary mi-btn--small text-button" id="export">Export</button>
           <button class="mi-btn mi-btn--secondary mi-btn--small text-button" id="import">Import</button>
+          ${backup ? `<button class="mi-btn mi-btn--secondary mi-btn--small text-button" id="restore">Restore backup</button>` : ""}
         </div>
+        ${backup ? `<p class="text-caption mi-muted">Importing or restoring first saves your current progress as a backup copy in this browser.</p>` : ""}
         <button class="mi-btn mi-btn--danger mi-btn--small mi-btn--block text-button" id="reset">Reset everything</button>
         <input type="file" id="file" accept="application/json" hidden></div>`;
     document.getElementById("goal").onchange = (e) => { S.goal = +e.target.value; save(); toast("Goal saved"); };
@@ -1593,9 +1629,24 @@
     };
     const file = document.getElementById("file");
     document.getElementById("import").onclick = () => file.click();
+    // Replace the whole state after an in-page confirmation. The current progress goes to BACKUP_KEY first
+    // (so a restore can itself be undone); if that copy can't be written, nothing is replaced.
+    const askReplace = (d, title, okLabel) => confirmBox(title,
+      `You have ${S.xp} XP and ${Object.keys(S.completed).length} lessons done. The replacement has ${d.xp} XP and ${Object.keys(d.completed).length}. Your current progress is kept as a backup copy first.`, okLabel, () => {
+        try { localStorage.setItem(BACKUP_KEY, JSON.stringify(S)); } catch (e) { return toast("Couldn't keep a backup copy, so nothing was changed."); }
+        S = Object.assign(defaults(), d); migrateState(); save(); refreshStats(); toast("Progress replaced"); viewMore();
+      });
     file.onchange = async () => {
-      try { const data = JSON.parse(await file.files[0].text()); S = Object.assign(defaults(), data); migrateState(); save(); refreshStats(); toast("Progress imported"); viewMore(); }
-      catch (e) { toast("That file isn't a valid backup"); }
+      let d; try { d = JSON.parse(await file.files[0].text()); } catch (e) { /* not JSON */ }
+      file.value = "";
+      if (!okState(d)) return toast("That file isn't a valid backup. Nothing was changed.");
+      askReplace(d, "Replace your progress with this file?", "Replace");
+    };
+    const rb = document.getElementById("restore");
+    if (rb) rb.onclick = () => {
+      let d; try { d = JSON.parse(backup); } catch (e) { /* damaged copy */ }
+      if (!okState(d)) return toast("The backup copy can't be used.");
+      askReplace(d, "Restore the backup copy?", "Restore");
     };
     document.getElementById("reset").onclick = () => { if (confirm("Delete ALL progress? This cannot be undone.")) { S = defaults(); save(); refreshStats(); go("home"); } };
   }
@@ -1671,6 +1722,6 @@
     if (/^[1-4]$/.test(e.key)) { const b = app.querySelectorAll(".mi-choices .mi-choice")[+e.key - 1]; if (b && !R.queue[R.i].type.startsWith("match")) b.click(); }
     if (e.key === "Enter") { const b = document.getElementById("cont") || document.getElementById("next") || document.getElementById("dnext") || document.getElementById("check"); if (b && !b.disabled && e.target !== b) { e.preventDefault(); b.click(); } }
   });
-  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { findPattern, unitNodes, nodeQueue, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData });
+  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { okState, typedGrade, grade, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData });
   go((location.hash || "#home").slice(1));
 })();
