@@ -620,6 +620,44 @@
     return c.length ? pick(c, 1)[0] : same;
   }
   const metBefore = (les) => { const met = new Set(); Object.values(itemIndex).forEach((v) => { if (v.lesson !== les && S.words[v.item._key]) met.add(shown(v.item.ig)); }); return met; };
+  // A "sentence" is an existing item of 3+ words (no gaps). Pools use 3-8 words so the bank/typing rules still hold.
+  const isSent = (it) => !it.ig.includes("…") && wordCount(it.ig) >= 3;
+  const SENT_TYPES = ["bank", "type", "fill-blank", "mc-ig2en", "mc-en2ig", "listen-tap", "listen-mc", "bank-en", "pattern", "speak"];
+  const isSentEx = (e) => !!e.item && SENT_TYPES.includes(e.type) && isSent(e.item);
+  // Sentences for a lesson, best first: its own (focus) -> earlier lessons of the unit -> learned items sharing a word with it -> previous unit / later lessons of the unit.
+  function sentencePool(sec, les, focus) {
+    const ok = (it) => isSent(it) && wordCount(it.ig) <= 8 && notLetters(it);
+    const order = (l) => shuffle(l.filter(ok)).sort((a, b) => !!a.unsure - !!b.unsure); // non-unsure first
+    const si = C.sections.indexOf(sec), at = sec.lessons.indexOf(les);
+    const mine = new Set(les.items.flatMap((it) => it.ig.split(/\s+/).map(strictKey)));
+    const shared = (it) => it.ig.split(/\s+/).filter((w) => mine.has(strictKey(w))).length;
+    const learned = allLessons.flatMap((x) => x.les === les ? [] : x.les.items).filter((it) => S.words[it._key] && shared(it));
+    const prev = si > 0 ? C.sections[si - 1].lessons.flatMap((l) => l.items) : [];
+    const tiers = [focus, sec.lessons.slice(0, at).flatMap((l) => l.items), learned.sort((a, b) => shared(b) - shared(a)), prev.concat(sec.lessons.slice(at + 1).flatMap((l) => l.items))];
+    return [...new Set(tiers.flatMap((t, k) => k === 2 ? t.filter(ok) : order(t)))];
+  }
+  // Make sure the level has at least `need` sentence exercises: swap single-word extras for sentences (distinct first, then a 2nd type of the same one, never more than twice).
+  function addSentences(body, hard, key, sec, les, focus, room) {
+    const need = key === "recap" ? 4 : key === "meet" || key === "build" ? 2 : 0;
+    const all = () => body.concat(hard), count = () => all().filter(isSentEx).length;
+    if (!need || count() >= need) return;
+    const pool = sentencePool(sec, les, focus), prefs = key === "recap" ? ["type", "bank", "fill-blank"] : key === "build" ? ["bank", "fill-blank", "type"] : ["bank", "fill-blank", "mc-ig2en"];
+    const uses = (it) => all().filter((e) => e.item === it);
+    const single = (e) => e.item && !e.hard && !e.prev && !isSentEx(e) && !["new-word", "intro", "speak", "match"].includes(e.type) && wordCount(e.item.ig) < 3;
+    const dup = (e) => body.filter((x) => x.item === e.item).length > 1; // keep every word at least once
+    let added = 0;
+    for (const pass of [0, 1]) for (const it of pool) {
+      if (count() >= need) return;
+      if (uses(it).length > pass) continue;
+      const o = typeOpts(it), had = new Set(uses(it).map((e) => e.type));
+      const types = (key !== "meet" && added % 2 && okListenTap(it) ? ["listen-tap"] : []).concat(prefs, "mc-ig2en", "mc-en2ig").filter((t) => (t.startsWith("mc") || o[t] || t === "listen-tap") && !had.has(t));
+      if (!types.length) continue;
+      const ex = mk(types[0], it, it._ctx.sec, it._ctx.les);
+      let v = -1; body.forEach((e, k) => { if (single(e) && (v < 0 || (dup(e) && !dup(body[v])))) v = k; });
+      if (v >= 0) body[v] = ex; else if (body.length < room) body.push(ex); else continue;
+      added++;
+    }
+  }
   function buildLevel(sec, les, key) {
     const keys = levelsFor(les), idx = Math.max(0, keys.indexOf(key)), g = groupsFor(les), items = les.items;
     const single = keys.length === 1;
@@ -663,7 +701,8 @@
     const room = 12 - carry.length;
     let body = norm.slice(0, Math.max(0, room));
     if (S.speakOn && key !== "meet" && Math.random() < 0.25) { const c = body.filter((e) => e.item && e.type !== "new-word" && audioFor(e.item)); if (c.length) pick(c, 1)[0].type = "speak"; }
-    body = smooth(applyExtras(body, key, les, mkx));
+    applyExtras(body, key, les, mkx); addSentences(body, hard, key, sec, les, focus, room);
+    body = smooth(body);
     carry.forEach((it) => body.push(mkx(it.ig.includes("…") || !typeOpts(it).bank ? "mc-ig2en" : "bank", it, { prev: true })));
     const out = body.slice();
     const lastItem = body.length ? body[body.length - 1].item : null;
@@ -1722,6 +1761,6 @@
     if (/^[1-4]$/.test(e.key)) { const b = app.querySelectorAll(".mi-choices .mi-choice")[+e.key - 1]; if (b && !R.queue[R.i].type.startsWith("match")) b.click(); }
     if (e.key === "Enter") { const b = document.getElementById("cont") || document.getElementById("next") || document.getElementById("dnext") || document.getElementById("check"); if (b && !b.disabled && e.target !== b) { e.preventDefault(); b.click(); } }
   });
-  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { okState, typedGrade, grade, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData });
+  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { okState, typedGrade, grade, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx });
   go((location.hash || "#home").slice(1));
 })();
