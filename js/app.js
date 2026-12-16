@@ -78,8 +78,14 @@
   // One shared, never-attached Audio element (no native controls bar). Every 🔊 press
   // stops whatever is playing, rewinds to 0 and calls play() synchronously inside the
   // click handler, which is what iOS Safari needs to allow playback.
-  let player = null, playingBtn = null, playToken = 0;
+  let player = null, playingBtn = null, playToken = 0, playFail = null;
   function clearPlaying() { if (playingBtn) playingBtn.classList.remove("is-playing"); playingBtn = null; }
+  function handleAudioFail(token) {
+    if (token !== playToken) return;
+    const cb = playFail; playFail = null;
+    clearPlaying();
+    if (cb) cb();
+  }
   function getPlayer() {
     if (player) return player;
     player = new Audio();
@@ -87,25 +93,38 @@
     player.controls = false;
     player.setAttribute("playsinline", "");
     player.setAttribute("webkit-playsinline", "");
-    player.addEventListener("ended", clearPlaying);
-    player.addEventListener("error", clearPlaying);
+    player.addEventListener("ended", () => { playFail = null; clearPlaying(); });
+    player.addEventListener("error", () => handleAudioFail(playToken));
     return player;
   }
-  function stopAudio() { if (player) { try { player.pause(); } catch (e) {} } clearPlaying(); }
-  function playClip(file, btn) {
+  function stopAudio() { playToken++; playFail = null; if (player) { try { player.pause(); } catch (e) {} } clearPlaying(); }
+  function playClip(file, btn, auto) {
     const p = getPlayer();
     try { p.pause(); } catch (e) {}
     clearPlaying();
     const url = new URL(file, document.baseURI).href;
-    if (p.src !== url) { p.src = url; try { p.load(); } catch (e) {} }
-    else { try { p.currentTime = 0; } catch (e) { /* metadata not loaded yet: starts at 0 anyway */ } }
     const token = ++playToken;
     playingBtn = btn || null;
+    playFail = () => {
+      const cur = R && !R.state.answered && R.queue[R.i];
+      if (cur && cur.type === "mc-lhear" && !cur.noAudio) {
+        toast("Could not play this sound.");
+        showLetterHint(cur);
+      } else if (!auto) {
+        toast("Could not play this sound.");
+      }
+    };
     if (btn) btn.classList.add("is-playing");
+    if (p.src !== url || p.error) { p.src = url; try { p.load(); } catch (e) {} }
+    else { try { p.currentTime = 0; } catch (e) { /* metadata not loaded yet: starts at 0 anyway */ } }
     let pr;
-    try { pr = p.play(); } catch (e) { clearPlaying(); return; }
-    // Autoplay blocked / offline & not cached: just drop the playing state.
-    if (pr && pr.catch) pr.catch(() => { if (token === playToken) clearPlaying(); });
+    try { pr = p.play(); } catch (e) { handleAudioFail(token); return; }
+    // Autoplay blocked or interrupted by another clip: just drop the playing state.
+    if (pr && pr.catch) pr.catch((err) => {
+      if (token !== playToken) return;
+      if (err && (err.name === "AbortError" || (auto && err.name === "NotAllowedError"))) { playFail = null; clearPlaying(); return; }
+      handleAudioFail(token);
+    });
   }
   // 🔊 control: plays in-app when we have a clip, otherwise links to Nkọwa okwu.
   // SpeakerButton (44px). badge=true adds the "native speaker" Badge after in-app clips.
@@ -888,6 +907,14 @@
     R.queue.forEach((q, k) => { if (q.type === "card" || q.noCount) return; if (q.extra) { if (k <= R.i) ext++; } else { base++; if (k <= R.i) pos++; } });
     return Math.max(1, pos) + "/" + base + (ext ? " +" + ext : "");
   }
+  const letterHintHtml = (it) => `<span class="text-gloss">${esc(String(it.en).replace(/^[a-z]+ '[^']*' — /, ""))}</span>`;
+  function showLetterHint(ex) {
+    ex.noAudio = true;
+    const p = app.querySelector(".mi-prompt"), w = app.querySelector(".mi-prompt-word");
+    if (p) p.textContent = "Which letter sounds like this?";
+    if (w) w.innerHTML = letterHintHtml(ex.item);
+    document.getElementById("skip-listen")?.remove();
+  }
   const levelName = (key) => (LEVEL_DEFS[key] || {}).name || key;
 
   function renderStep() {
@@ -936,8 +963,8 @@
       let correct, opts, prompt, label;
       if (hear) {
         correct = it.ig; opts = shuffle([it, ...distract(it, "ig", 3)]).map((o) => o.ig);
-        if (audioFor(it)) { label = "Which letter do you hear?"; prompt = listen(it); }
-        else { label = "Which letter sounds like this?"; prompt = `<span class="text-gloss">${esc(String(it.en).replace(/^[a-z]+ '[^']*' — /, ""))}</span>`; }
+        if (audioFor(it) && !ex.noAudio) { label = "Which letter do you hear?"; prompt = listen(it); foot += skipListen; }
+        else { label = "Which letter sounds like this?"; prompt = letterHintHtml(it); }
       } else {
         const w = letterWord(it); correct = w; label = "Which word starts with this letter?";
         const L = plain(it.ig), bad = ALL_ITEMS().filter((p) => p !== it && p._ctx.les.type === "letters").map(letterWord).filter((x) => x && !plain(x).startsWith(L) && x !== w);
@@ -1014,7 +1041,7 @@
     // "Hear it first": auto-play once on new-word cards and speaking prompts.
     if (S.autoAudio && (ex.type === "intro" || ex.type === "new-word" || ex.type === "speak" || ex.type === "mc-lhear" || ex.type === "listen-mc" || ex.type === "listen-tap")) {
       const a = audioFor(ex.item), btn = app.querySelector(".mi-runner-body button[data-audio]");
-      if (a) setTimeout(() => { if (R && R.queue[R.i] === ex && !R.state.answered) playClip(a.file, btn); }, durBase());
+      if (a) setTimeout(() => { if (R && R.queue[R.i] === ex && !R.state.answered && !ex.noAudio) playClip(a.file, btn, true); }, durBase());
     }
   }
 
@@ -1030,6 +1057,7 @@
       bindMc();
       const sm = document.getElementById("showme");
       if (sm) sm.onclick = () => showMe(ex); // NEW WORD hint: reveals the answer, counts as seen, not an error
+      if (ex.type === "mc-lhear") { const sk = document.getElementById("skip-listen"); if (sk) sk.onclick = () => { stopAudio(); showLetterHint(ex); }; }
     }
     if (ex.type === "type") {
       const ta = document.getElementById("answer");
@@ -1479,7 +1507,7 @@
     bind(ex) {
       bindDnext(); bindDlgReveal(ex);
       const a = ex.item && audioFor(ex.item), btn = app.querySelector(".mi-dlg-row.is-now [data-audio]");
-      if (a && S.autoAudio) setTimeout(() => { if (R && R.queue[R.i] === ex) playClip(a.file, btn); }, durBase());
+      if (a && S.autoAudio) setTimeout(() => { if (R && R.queue[R.i] === ex) playClip(a.file, btn, true); }, durBase());
     }
   };
   EXT["dlg-q"] = {
