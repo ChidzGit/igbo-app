@@ -1,10 +1,10 @@
 # First mystery scene: plan
 
-Status: proposed 16 December 2026, waiting for approval. Nothing is built.
+Status: proposed 16 December 2026, waiting for approval. The scene is not built. The town it starts from is (`feat/world-layout`).
 
 ## The idea
 
-You enter a game world where Igbo is the only way through. Each scene is about five minutes and ends on a question. Narration is short English. Every clue is in Igbo, with sound, and no English is shown unless you ask for a hint.
+You enter a game world where Igbo is the only way through. Each scene is about five minutes and ends on a question. Narration is short English. Every clue is in Igbo, with sound. The learner starts from almost no Igbo, so the scene teaches before it tests (see below).
 
 Working title: **The House at Night**. An original story: no names, characters or art from any film or game.
 
@@ -27,7 +27,14 @@ Your friend Akụdo sent a message tonight: come to the house.
 
 Left open for scene 2: who sent the message, who was whispering, and which of them is the real Akụdo.
 
-A wrong answer never ends the scene. The host gets more suspicious and the line plays again. After two wrong tries, a hint shows the English.
+A wrong answer never ends the scene, and never makes the host suspicious. Only story choices do that.
+
+## Help for a beginner
+
+- **Before the scene:** a short, skippable preview of four lines the learner needs: `Onye?`, `enyi`, `Ebee?`, `n'okpuru`. Sound, meaning and two quick recalls.
+- **During it:** faces, posture and gestures carry what they can. They must not give every answer away.
+- **English:** a "Show meaning" button is always there, and the English is offered straight after the first try.
+- **On replay:** the gestures and the English fade.
 
 ## Build rules
 
@@ -36,8 +43,10 @@ A wrong answer never ends the scene. The host gets more suspicious and the line 
 - The scene is data in `data/scenes.js`. It plays through the existing run queue and `EXT` step renderers, like dialogues.
 - Reuse the existing speaking, typing, word-bank and audio code. Finishing is saved the way a finished dialogue is, under a new id. No existing id or word key changes.
 - Speaking always has a typing option beside it. Browsers rarely recognise Igbo speech, so the app must not claim it checked your pronunciation. You compare yourself with the clip.
-- One dark pixel-art room, drawn for this scene, with objects you can tap. Objects are real buttons with labels, and work by keyboard. Respect reduced motion.
-- Entry: one card at the top of Learn.
+- One dark room in the same illustrated style as the town (`img/town.webp`), with objects you can tap. Objects are real buttons with labels, and work by keyboard. Respect reduced motion.
+- Entry: an invitation on the town screen, beside the family compound.
+- Look lines up by their exact text. A loose match turns `Onye?` (who?) into `onye` (person).
+- Save the scene's clips for offline use when it is first opened. Today a clip is only saved after it has been played.
 - Add `data/scenes.js` to `index.html` and to both lists in `sw.js`, and bump `CACHE_VERSION`.
 
 ## Live view, built first
