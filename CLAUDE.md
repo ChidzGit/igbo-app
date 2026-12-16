@@ -34,7 +34,16 @@ node --check js/app.js && node --check sw.js
 node tools/selftest.js   # migration, import validation, answer grading, every level builds
 node -e "const w={};require('vm').runInNewContext(require('fs').readFileSync('data/curriculum.js','utf8'),{window:w});const c=w.CURRICULUM;const ids=c.sections.flatMap(s=>s.lessons.map(l=>l.id));if(new Set(ids).size!==ids.length)throw 'dup lesson id';const su=c.stages.flatMap(s=>s.units);const path=c.sections.filter(s=>!s.reference);if(su.length!==path.length||path.some(s=>!su.includes(s.id)))throw 'stage/unit mismatch';console.log(c.version,ids.length)"
 ```
-In the browser test, use the built-in preview `igbo-app` (port 8765). Take no more than 3–5 screenshots, and prefer reading page text. Don't commit or push unless asked.
+In the browser test, use the built-in preview `igbo-app` (port 8765). Take no more than 3–5 screenshots, and prefer reading page text. Then follow the git workflow below.
+
+## Git workflow (adopted 2026-12-16)
+Every change goes through a branch and a pull request. `main` is the live app: anything merged there is published.
+
+- **Branch** off the latest `origin/main`, one branch per change: `feat/…`, `fix/…` or `docs/…`. Never commit on or push to `main`.
+- **Commit** in small steps that each do one thing. Subject: what changed, under 72 characters, in the imperative ("Add scene card to Learn"). Body: why, and anything that affects saved progress.
+- **Pull request:** run the checks above, push the branch, then open it with `gh pr create`. Say what changed, why, how it was checked and what to look at. Include a phone-size screenshot for visual changes.
+- **The owner merges.** Agents never merge, force-push or rewrite pushed history.
+- **This repository is public.** No personal details, private plans or family recordings in files, commits or pull requests. `git add` files by name, never `git add .`
 
 ## Where things are
 `docs/STRUCTURE-SPEC.md` (lesson and level design), `CURRICULUM-PLAN.md` (sections and gaps), `REVIEW-2026-11-13.md` (learner review), `data/guides.js` and `data/dialogues.js` (unit guidebooks and stories).
