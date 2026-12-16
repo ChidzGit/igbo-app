@@ -3,7 +3,7 @@
   "use strict";
 
   const C = window.CURRICULUM;
-  const STORE_KEY = "mmuta-igbo-v1", BACKUP_KEY = STORE_KEY + "-backup";
+  const STORE_KEY = "mmuta-igbo-v1", BACKUP_KEY = STORE_KEY + "-backup", CORRUPT_KEY = STORE_KEY + "-corrupt";
   const app = document.getElementById("app");
   if (!C || !C.sections) { app.innerHTML = '<p class="text-body">Could not load the lessons. Check your connection and reload the page.</p>'; return; }
   const SRS_DAYS = [0, 1, 2, 4, 7, 14];
@@ -160,11 +160,27 @@
       && each(d.levels, (l) => o(l) && o(l.r) && (l.carry === undefined || Array.isArray(l.carry)))
       && each(d.daily, (x) => o(x) && n(x.score) && n(x.total)) && each(d.xpByDay, n);
   }
-  let S = defaults(), rawSaved = null;
-  try { rawSaved = localStorage.getItem(STORE_KEY); if (rawSaved) { const d = JSON.parse(rawSaved); if (!okState(d)) throw new Error("bad shape"); S = Object.assign(defaults(), d); } }
-  catch (e) {
+  function parseState(raw) {
+    if (!raw) return null;
+    try { const d = JSON.parse(raw); return okState(d) ? d : null; } catch (e) { return null; }
+  }
+  let S = defaults(), rawSaved = null, lastRaw = null;
+  try {
+    rawSaved = localStorage.getItem(STORE_KEY);
+    if (rawSaved) {
+      const d = parseState(rawSaved);
+      if (!d) throw new Error("bad shape");
+      S = Object.assign(defaults(), d);
+      lastRaw = rawSaved;
+    }
+  } catch (e) {
     S = defaults();
-    if (rawSaved) { try { localStorage.setItem(BACKUP_KEY, rawSaved); } catch (e2) { /* nothing more we can do */ } toast("Your saved progress could not be read. A copy was kept (More, Restore)."); }
+    if (rawSaved) {
+      try { localStorage.setItem(CORRUPT_KEY, rawSaved); } catch (e2) { /* nothing more we can do */ }
+      let canRestore = false;
+      try { canRestore = !!parseState(localStorage.getItem(BACKUP_KEY)); } catch (e2) { /* storage blocked */ }
+      toast(canRestore ? "Your saved progress could not be read. You can restore your backup in More, Restore." : "Your saved progress could not be read. A copy was kept in this browser.");
+    }
   }
 
   /* ───────────── levels (work packages A/B): data-driven, 3 levels per skill now, 5 later ─────────────
@@ -210,15 +226,44 @@
     Object.values(S.levels).forEach((l) => { if (Array.isArray(l.carry)) l.carry = [...new Set(l.carry.map(igOf))]; });
   }
   migrateState();
-  let saveWarned = false;
-  function save() {
-    try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); }
-    catch (e) { if (!saveWarned) { saveWarned = true; toast("This browser can't save your progress. Use Export to keep a copy."); } }
+  function adoptRaw(raw) {
+    const d = parseState(raw);
+    if (!d) return false;
+    S = Object.assign(defaults(), d);
+    migrateState();
+    lastRaw = raw;
+    return true;
   }
-  function liveStreak() { if (!S.lastActive) return 0; return (S.lastActive === today() || S.lastActive === addDays(today(), -1)) ? S.streak : 0; }
+  function syncFromStorage() {
+    let cur = null;
+    try { cur = localStorage.getItem(STORE_KEY); } catch (e) { return false; }
+    if (!cur || cur === lastRaw) return false;
+    return adoptRaw(cur);
+  }
+  function save(fn, opts) {
+    const replace = opts && opts.replace, rollback = opts && opts.rollback;
+    if (!replace) syncFromStorage();
+    const prev = rollback ? JSON.stringify(S) : null;
+    if (fn) fn();
+    const raw = JSON.stringify(S);
+    try {
+      localStorage.setItem(STORE_KEY, raw);
+      lastRaw = raw;
+      return true;
+    } catch (e) {
+      if (rollback) { S = Object.assign(defaults(), JSON.parse(prev)); migrateState(); }
+      toast("This browser can't save your progress. Use Export to keep a copy.");
+      return false;
+    }
+  }
+  function liveStreak() {
+    if (!S.lastActive) return 0;
+    const t = today();
+    return (S.lastActive === t || S.lastActive === addDays(t, -1) || S.lastActive === addDays(t, 1)) ? S.streak : 0;
+  }
   function markActive() {
     const t = today();
-    if (S.lastActive === t) return;
+    if (S.lastActive === t || S.lastActive === addDays(t, 1)) return;
     S.streak = S.lastActive === addDays(t, -1) ? S.streak + 1 : 1;
     S.lastActive = t;
   }
@@ -1018,7 +1063,8 @@
         const ok = sel.dataset.key === b.dataset.key;
         const pair = [sel, b]; sel = null;
         pair.forEach((x) => { x.classList.remove("is-selected"); x.classList.add(ok ? "is-correct" : "is-wrong"); });
-        grade(pair[0].dataset.key, ok); if (!ok) { grade(pair[1].dataset.key, false); R.state.mistakes++; pair.forEach((x) => { const v = itemIndex[x.dataset.key]; if (v) R.missed.set(v.item._key, v.item); }); }
+        save(() => { grade(pair[0].dataset.key, ok); if (!ok) grade(pair[1].dataset.key, false); });
+        if (!ok) { R.state.mistakes++; pair.forEach((x) => { const v = itemIndex[x.dataset.key]; if (v) R.missed.set(v.item._key, v.item); }); }
         setTimeout(() => {
           if (!R || R.queue[R.i] !== ex) return; // quit or moved on meanwhile
           pair.forEach((x) => { x.classList.remove("is-correct", "is-wrong"); if (ok) { x.classList.add("is-matched"); x.disabled = true; } });
@@ -1108,7 +1154,7 @@
         try {
           recog = new SR(); recog.lang = "ig-NG"; recog.maxAlternatives = 5; recog.interimResults = false;
           recog.onresult = (e) => { for (const r of e.results) for (const alt of r) heard.push(alt.transcript); };
-          recog.onerror = (e) => { if (["language-not-supported", "not-allowed", "service-not-allowed", "network"].includes(e.error)) { autoFailed = true; S.speakAuto = false; save(); } };
+          recog.onerror = (e) => { if (["language-not-supported", "not-allowed", "service-not-allowed", "network"].includes(e.error)) { autoFailed = true; save(() => { S.speakAuto = false; }); } };
           recog.onend = () => { if (recording && rec && rec.state !== "inactive") rec.stop(); };
           recog.start();
         } catch (e) { autoFailed = true; }
@@ -1127,7 +1173,6 @@
     ex.answeredOnce = true;
     R.answered++;
     if (ok) R.correct++; else R.wrong++;
-    grade(ex.item._key, ok);
     if (ok && ex.prev) R.carryOk.add(ex.item._key);
     // Mistakes (not in the daily test, which is scored once): re-asked 4-6 exercises later as a DIFFERENT type,
     // then again at the end of the level as PREVIOUS MISTAKE (see renderStep), and carried to the next level.
@@ -1168,7 +1213,7 @@
     const cont = document.getElementById("cont");
     cont.focus();
     cont.onclick = () => { R.i++; renderStep(); };
-    save();
+    save(() => grade(ex.item._key, ok));
   }
 
   function showMe(ex) {
@@ -1189,6 +1234,7 @@
 
   function finishRun() {
     const r = R; R = null;
+    syncFromStorage();
     document.body.classList.remove("in-lesson");
     const scored = r.answered || 1;
     const acc = Math.round((r.correct / scored) * 100);
@@ -1644,7 +1690,7 @@
         app.insertAdjacentHTML("beforeend", `<details class="mi-card update"><summary>Curriculum v${esc(C.version)} · updated ${esc(C.updated)}</summary>
           <ul class="mi-list text-gloss">${(C.changelog?.[0]?.changes || []).map((c) => `<li>${esc(c)}</li>`).join("")}</ul>
           <button class="mi-link text-button" id="seen">Dismiss</button></details>`);
-        document.getElementById("seen").onclick = () => { S.seenVersion = C.version; save(); app.querySelector(".update").remove(); };
+        document.getElementById("seen").onclick = () => { if (save(() => { S.seenVersion = C.version; }, { rollback: true })) app.querySelector(".update").remove(); };
       }
     } else document.getElementById("back").onclick = () => backTo("home");
 
@@ -1802,6 +1848,7 @@
     const unsure = Object.values(itemIndex).filter((v) => v.item.unsure).length;
     const clips = Object.entries(AUDIO).sort((a, b) => a[0].localeCompare(b[0]));
     let backup = null; try { backup = localStorage.getItem(BACKUP_KEY); } catch (e) { /* storage blocked */ }
+    const backupData = parseState(backup);
     app.innerHTML = `<h1 class="text-title">More</h1>
       <div class="mi-card"><h2 class="text-heading">Your progress</h2>
         <p class="text-body">${S.xp} XP · ${liveStreak()}-day streak · ${Object.keys(S.completed).length}/${allLessons.length} lessons · ${learned}/${total} words</p>
@@ -1838,15 +1885,27 @@
         <div class="mi-btnrow">
           <button class="mi-btn mi-btn--secondary mi-btn--small text-button" id="export">Export</button>
           <button class="mi-btn mi-btn--secondary mi-btn--small text-button" id="import">Import</button>
-          ${backup ? `<button class="mi-btn mi-btn--secondary mi-btn--small text-button" id="restore">Restore backup</button>` : ""}
+          ${backupData ? `<button class="mi-btn mi-btn--secondary mi-btn--small text-button" id="restore">Restore backup</button>` : ""}
         </div>
-        ${backup ? `<p class="text-caption mi-muted">Importing or restoring first saves your current progress as a backup copy in this browser.</p>` : ""}
+        ${backupData ? `<p class="text-caption mi-muted">Importing or restoring first saves your current progress as a backup copy in this browser.</p>` : ""}
         <button class="mi-btn mi-btn--danger mi-btn--small mi-btn--block text-button" id="reset">Reset everything</button>
         <input type="file" id="file" accept="application/json" hidden></div>`;
-    document.getElementById("goal").onchange = (e) => { S.goal = +e.target.value; save(); toast("Goal saved"); };
-    document.getElementById("speak-on").onchange = (e) => { S.speakOn = e.target.checked; save(); toast(S.speakOn ? "Speaking on" : "Speaking off"); };
-    document.getElementById("auto-audio").onchange = (e) => { S.autoAudio = e.target.checked; save(); toast(S.autoAudio ? "Auto-play on" : "Auto-play off"); };
-    const sr = document.getElementById("speak-retry"); if (sr) sr.onclick = () => { S.speakAuto = true; save(); viewMore(); };
+    document.getElementById("goal").onchange = (e) => {
+      const v = +e.target.value;
+      if (save(() => { S.goal = v; }, { rollback: true })) { refreshStats(); toast("Goal saved"); }
+      else e.target.value = String(S.goal);
+    };
+    document.getElementById("speak-on").onchange = (e) => {
+      const v = e.target.checked;
+      if (save(() => { S.speakOn = v; }, { rollback: true })) { refreshStats(); toast(S.speakOn ? "Speaking on" : "Speaking off"); }
+      else e.target.checked = S.speakOn;
+    };
+    document.getElementById("auto-audio").onchange = (e) => {
+      const v = e.target.checked;
+      if (save(() => { S.autoAudio = v; }, { rollback: true })) { refreshStats(); toast(S.autoAudio ? "Auto-play on" : "Auto-play off"); }
+      else e.target.checked = S.autoAudio;
+    };
+    const sr = document.getElementById("speak-retry"); if (sr) sr.onclick = () => { if (save(() => { S.speakAuto = true; }, { rollback: true })) { refreshStats(); viewMore(); } };
     const ib = document.getElementById("install");
     if (ib) ib.onclick = async () => {
       const p = installPrompt; installPrompt = null;
@@ -1860,12 +1919,22 @@
     const file = document.getElementById("file");
     document.getElementById("import").onclick = () => file.click();
     // Replace the whole state after an in-page confirmation. The current progress goes to BACKUP_KEY first
-    // (so a restore can itself be undone); if that copy can't be written, nothing is replaced.
-    const askReplace = (d, title, okLabel) => confirmBox(title,
-      `You have ${S.xp} XP and ${Object.keys(S.completed).length} lessons done. The replacement has ${d.xp} XP and ${Object.keys(d.completed).length}. Your current progress is kept as a backup copy first.`, okLabel, () => {
-        try { localStorage.setItem(BACKUP_KEY, JSON.stringify(S)); } catch (e) { return toast("Couldn't keep a backup copy, so nothing was changed."); }
-        S = Object.assign(defaults(), d); migrateState(); save(); refreshStats(); toast("Progress replaced"); viewMore();
-      });
+    // (so a restore can itself be undone); if that copy or the new state can't be written, nothing is replaced.
+    const askReplace = (d, title, okLabel) => {
+      syncFromStorage();
+      confirmBox(title,
+        `You have ${S.xp} XP and ${Object.keys(S.completed).length} lessons done. The replacement has ${d.xp} XP and ${Object.keys(d.completed).length}. Your current progress is kept as a backup copy first.`, okLabel, () => {
+          syncFromStorage();
+          let prevBackup = null; try { prevBackup = localStorage.getItem(BACKUP_KEY); } catch (e) {}
+          try { localStorage.setItem(BACKUP_KEY, JSON.stringify(S)); } catch (e) { return toast("Couldn't keep a backup copy, so nothing was changed."); }
+          if (!save(() => { S = Object.assign(defaults(), d); migrateState(); }, { replace: true, rollback: true })) {
+            try { if (prevBackup === null) localStorage.removeItem(BACKUP_KEY); else localStorage.setItem(BACKUP_KEY, prevBackup); } catch (e) {}
+            refreshStats(); viewMore();
+            return;
+          }
+          refreshStats(); toast("Progress replaced"); viewMore();
+        });
+    };
     file.onchange = async () => {
       let d; try { d = JSON.parse(await file.files[0].text()); } catch (e) { /* not JSON */ }
       file.value = "";
@@ -1874,11 +1943,16 @@
     };
     const rb = document.getElementById("restore");
     if (rb) rb.onclick = () => {
-      let d; try { d = JSON.parse(backup); } catch (e) { /* damaged copy */ }
-      if (!okState(d)) return toast("The backup copy can't be used.");
+      let raw = backup; try { raw = localStorage.getItem(BACKUP_KEY); } catch (e) {}
+      const d = parseState(raw);
+      if (!d) return toast("The backup copy can't be used.");
       askReplace(d, "Restore the backup copy?", "Restore");
     };
-    document.getElementById("reset").onclick = () => { if (confirm("Delete ALL progress? This cannot be undone.")) { S = defaults(); save(); refreshStats(); go("home"); } };
+    document.getElementById("reset").onclick = () => {
+      if (confirm("Delete ALL progress? This cannot be undone.")) {
+        if (save(() => { S = defaults(); }, { replace: true, rollback: true })) { refreshStats(); go("home"); }
+      }
+    };
   }
 
   /* ───────────── installable app (PWA) ───────────── */
@@ -2032,6 +2106,17 @@
     if (/^[1-4]$/.test(e.key)) { const b = app.querySelectorAll(".mi-choices .mi-choice")[+e.key - 1]; if (b && !R.queue[R.i].type.startsWith("match")) b.click(); }
     if (e.key === "Enter") { const b = document.getElementById("cont") || document.getElementById("next") || document.getElementById("dnext") || document.getElementById("check"); if (b && !b.disabled && e.target !== b) { e.preventDefault(); b.click(); } }
   });
-  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { nextSkill, okState, typedGrade, grade, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx, dlgTf, plain, enOverlap, numVal });
+  function onExternalSync() {
+    refreshStats();
+    if (!R && !sheetEl && !history.state?.run && !document.body.classList.contains("results")) renderRoute();
+  }
+  window.addEventListener("storage", (e) => {
+    if (e.key !== STORE_KEY || !e.newValue || e.newValue === lastRaw) return;
+    if (adoptRaw(e.newValue)) onExternalSync();
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && syncFromStorage()) onExternalSync();
+  });
+  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { nextSkill, okState, typedGrade, grade, save, liveStreak, markActive, finishRun, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx, dlgTf, plain, enOverlap, numVal });
   renderRoute();
 })();
