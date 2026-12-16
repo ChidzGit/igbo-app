@@ -1119,12 +1119,17 @@
   function bindSpeak(ex) {
     const mic = document.getElementById("mic"), status = document.getElementById("mic-status"), out = document.getElementById("speak-result");
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    let rec = null, recog = null, chunks = [], heard = [], recording = false, stream = null, autoFailed = !SR || !S.speakAuto;
+    let rec = null, recog = null, chunks = [], heard = [], recording = false, starting = false, disposed = false;
+    let stream = null, autoFailed = !SR || !S.speakAuto, maxTimer = null, endTimer = null, recSession = 0;
+    const clearTimers = () => { clearTimeout(maxTimer); maxTimer = null; clearTimeout(endTimer); endTimer = null; };
+    const releaseMic = () => { if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; } };
+    const resetMicUi = () => { recording = false; mic.classList.remove("is-recording"); mic.innerHTML = ICON.mic; mic.setAttribute("aria-label", "Record"); };
     R.stopMic = () => {
-      recording = false;
-      if (rec) rec.onstop = null;
-      if (stream) stream.getTracks().forEach((t) => t.stop());
-      if (recog) recog.abort();
+      disposed = true; recording = false; recSession++;
+      clearTimers();
+      if (rec) { rec.onstop = null; rec.onerror = null; try { if (rec.state !== "inactive") rec.stop(); } catch (e) {} rec = null; }
+      releaseMic();
+      if (recog) { try { recog.abort(); } catch (e) {} recog = null; }
     };
     document.getElementById("skip-speak").onclick = () => {
       // Like Duolingo: skip speaking for the rest of this session.
@@ -1138,12 +1143,16 @@
       document.getElementById("sg-yes").onclick = () => submit(true, ex.item.ig);
       document.getElementById("sg-no").onclick = () => submit(false, ex.item.ig);
     };
-    const finish = () => {
-      if (!mic.isConnected) return;
-      recording = false; mic.classList.remove("is-recording"); mic.innerHTML = ICON.mic; mic.setAttribute("aria-label", "Record");
-      if (stream) stream.getTracks().forEach((t) => t.stop());
+    const finish = (errNote) => {
+      clearTimers();
+      releaseMic();
+      if (disposed || !mic.isConnected) return;
+      resetMicUi();
+      const mime = rec?.mimeType || "";
+      rec = null;
+      if (errNote) { status.textContent = "Tap the mic to try again."; return selfGrade(errNote); }
       // Original / You: two SpeakerButtons instead of a native <audio controls> bar.
-      const own = chunks.length ? URL.createObjectURL(new Blob(chunks, { type: rec.mimeType })) : "";
+      const own = chunks.length ? URL.createObjectURL(new Blob(chunks, { type: mime })) : "";
       const playback = own ? `<div class="mi-playback">
           <div class="mi-playback-item">${speakerBtn(ex.item, false)}<span class="text-caption mi-muted">Original</span></div>
           <div class="mi-playback-item"><button type="button" class="mi-speaker" data-audio="${esc(own)}" aria-label="Play your recording">${ICON.speaker}</button><span class="text-caption mi-muted">You</span></div>
@@ -1162,33 +1171,72 @@
       selfGrade(playback ? "Play yourself back:" : "", playback);
     };
     mic.onclick = async () => {
-      if (R.state.answered) return;
-      if (recording) { try { rec && rec.state !== "inactive" && rec.stop(); } catch (e) {} try { recog && recog.stop(); } catch (e) {} if (!rec) finish(); return; }
+      if (R.state.answered || starting) return;
+      if (recording) {
+        clearTimers();
+        try { recog && recog.stop(); } catch (e) {}
+        if (rec && rec.state !== "inactive") { try { rec.stop(); return; } catch (e) {} }
+        finish();
+        return;
+      }
+      clearTimers(); releaseMic();
       chunks = []; heard = []; out.innerHTML = ""; stopAudio();
+      const session = ++recSession;
+      let myRec = null;
+      starting = true;
       try {
-        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        if (!mic.isConnected) return stream.getTracks().forEach((t) => t.stop());
-        rec = new MediaRecorder(stream);
-        rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
-        rec.onstop = () => setTimeout(finish, autoFailed ? 0 : 400);
-        rec.start();
+        const s = await navigator.mediaDevices.getUserMedia({ audio: true });
+        if (disposed || !mic.isConnected || R?.state?.answered || session !== recSession) {
+          s.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        stream = s;
+        myRec = new MediaRecorder(stream);
+        rec = myRec;
+        myRec.ondataavailable = (e) => { if (session === recSession && e.data.size) chunks.push(e.data); };
+        myRec.onstop = () => {
+          if (session !== recSession) return;
+          clearTimers(); releaseMic();
+          endTimer = setTimeout(() => { if (session === recSession) finish(); }, autoFailed ? 0 : 400);
+        };
+        myRec.onerror = () => {
+          if (session !== recSession) return;
+          try { recog && recog.abort(); } catch (e) {}
+          recog = null;
+          myRec.onstop = null; myRec.onerror = null;
+          finish("Recording didn't work. Tap the mic to try again, or grade yourself:");
+        };
+        myRec.start();
       } catch (e) {
-        if (stream) stream.getTracks().forEach((t) => t.stop());
+        releaseMic();
         rec = null;
         status.textContent = "";
         return selfGrade("Microphone isn't available here (check the browser's mic permission). Say it out loud anyway!");
+      } finally {
+        starting = false;
       }
       if (!autoFailed) {
+        let srFailed = false;
         try {
-          recog = new SR(); recog.lang = "ig-NG"; recog.maxAlternatives = 5; recog.interimResults = false;
-          recog.onresult = (e) => { for (const r of e.results) for (const alt of r) heard.push(alt.transcript); };
-          recog.onerror = (e) => { if (["language-not-supported", "not-allowed", "service-not-allowed", "network"].includes(e.error)) { autoFailed = true; save(() => { S.speakAuto = false; }); } };
-          recog.onend = () => { if (recording && rec && rec.state !== "inactive") rec.stop(); };
-          recog.start();
+          const myRecog = new SR();
+          recog = myRecog;
+          myRecog.lang = "ig-NG"; myRecog.maxAlternatives = 5; myRecog.interimResults = false;
+          myRecog.onresult = (e) => { if (session === recSession) for (const r of e.results) for (const alt of r) heard.push(alt.transcript); };
+          myRecog.onerror = (e) => {
+            srFailed = true;
+            if (["language-not-supported", "not-allowed", "service-not-allowed", "network"].includes(e.error)) { autoFailed = true; save(() => { S.speakAuto = false; }); }
+          };
+          myRecog.onend = () => { if (session === recSession && !autoFailed && !srFailed && recording && rec === myRec && rec.state !== "inactive") { try { rec.stop(); } catch (e) { finish(); } } };
+          myRecog.start();
         } catch (e) { autoFailed = true; }
       }
       recording = true; mic.classList.add("is-recording"); mic.innerHTML = ICON.stop; mic.setAttribute("aria-label", "Stop recording"); status.textContent = "Recording… tap stop when you've finished.";
-      setTimeout(() => { if (recording && rec && rec.state !== "inactive") { try { recog && recog.stop(); } catch (e) {} rec.stop(); } }, 8000);
+      maxTimer = setTimeout(() => {
+        if (session === recSession && recording && rec === myRec && rec.state !== "inactive") {
+          try { recog && recog.stop(); } catch (e) {}
+          try { rec.stop(); } catch (e) { finish(); }
+        }
+      }, 8000);
     };
   }
 
