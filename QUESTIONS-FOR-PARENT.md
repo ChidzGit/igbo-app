@@ -23,6 +23,10 @@ The daily update routine reads this file each morning. Anything answered here ge
 | A4 | What morning greeting do we use at home: **Ụtụtụ ọma**, **Ị bọọla chi?**, or something else? | |
 | A5 | Is there anything you want me to learn early (prayers, family names, phrases for visiting relatives)? | |
 | A6 | Tones lesson: àkwá egg, ákwá crying, ákwà cloth, àkwà bed, ézé tooth, èzè king. Are these tones right? | |
+| A7 | Look at the picture of the town on the app's Learn screen. Does it look like a real Igbo town? What is wrong, missing or out of place (houses, roads, market, clothes, trees)? | |
+| A8 | The town now has a masquerade beside the town hall. Is it right to show one there? Which masquerade does our town have, what does it wear, and is there anything that should not be shown or said? | |
+| A9 | What are the Igbo names for these places: the town itself, family compound, market, school, playing field, high street, bus stop, town hall? | |
+| A10 | Where do people in our town really gather? Would a village square, a church or somewhere else fit better than a "town hall"? | |
 
 ## B. Greetings
 
