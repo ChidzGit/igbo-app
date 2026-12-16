@@ -3,7 +3,7 @@
   "use strict";
 
   const C = window.CURRICULUM;
-  const STORE_KEY = "mmuta-igbo-v1", BACKUP_KEY = STORE_KEY + "-backup";
+  const STORE_KEY = "mmuta-igbo-v1", BACKUP_KEY = STORE_KEY + "-backup", CORRUPT_KEY = STORE_KEY + "-corrupt";
   const app = document.getElementById("app");
   if (!C || !C.sections) { app.innerHTML = '<p class="text-body">Could not load the lessons. Check your connection and reload the page.</p>'; return; }
   const SRS_DAYS = [0, 1, 2, 4, 7, 14];
@@ -78,8 +78,14 @@
   // One shared, never-attached Audio element (no native controls bar). Every 🔊 press
   // stops whatever is playing, rewinds to 0 and calls play() synchronously inside the
   // click handler, which is what iOS Safari needs to allow playback.
-  let player = null, playingBtn = null, playToken = 0;
+  let player = null, playingBtn = null, playToken = 0, playFail = null;
   function clearPlaying() { if (playingBtn) playingBtn.classList.remove("is-playing"); playingBtn = null; }
+  function handleAudioFail(token) {
+    if (token !== playToken) return;
+    const cb = playFail; playFail = null;
+    clearPlaying();
+    if (cb) cb();
+  }
   function getPlayer() {
     if (player) return player;
     player = new Audio();
@@ -87,25 +93,38 @@
     player.controls = false;
     player.setAttribute("playsinline", "");
     player.setAttribute("webkit-playsinline", "");
-    player.addEventListener("ended", clearPlaying);
-    player.addEventListener("error", clearPlaying);
+    player.addEventListener("ended", () => { playFail = null; clearPlaying(); });
+    player.addEventListener("error", () => handleAudioFail(playToken));
     return player;
   }
-  function stopAudio() { if (player) { try { player.pause(); } catch (e) {} } clearPlaying(); }
-  function playClip(file, btn) {
+  function stopAudio() { playToken++; playFail = null; if (player) { try { player.pause(); } catch (e) {} } clearPlaying(); }
+  function playClip(file, btn, auto) {
     const p = getPlayer();
     try { p.pause(); } catch (e) {}
     clearPlaying();
     const url = new URL(file, document.baseURI).href;
-    if (p.src !== url) { p.src = url; try { p.load(); } catch (e) {} }
-    else { try { p.currentTime = 0; } catch (e) { /* metadata not loaded yet: starts at 0 anyway */ } }
     const token = ++playToken;
     playingBtn = btn || null;
+    playFail = () => {
+      const cur = R && !R.state.answered && R.queue[R.i];
+      if (cur && cur.type === "mc-lhear" && !cur.noAudio) {
+        toast("Could not play this sound.");
+        showLetterHint(cur);
+      } else if (!auto) {
+        toast("Could not play this sound.");
+      }
+    };
     if (btn) btn.classList.add("is-playing");
+    if (p.src !== url || p.error) { p.src = url; try { p.load(); } catch (e) {} }
+    else { try { p.currentTime = 0; } catch (e) { /* metadata not loaded yet: starts at 0 anyway */ } }
     let pr;
-    try { pr = p.play(); } catch (e) { clearPlaying(); return; }
-    // Autoplay blocked / offline & not cached: just drop the playing state.
-    if (pr && pr.catch) pr.catch(() => { if (token === playToken) clearPlaying(); });
+    try { pr = p.play(); } catch (e) { handleAudioFail(token); return; }
+    // Autoplay blocked or interrupted by another clip: just drop the playing state.
+    if (pr && pr.catch) pr.catch((err) => {
+      if (token !== playToken) return;
+      if (err && (err.name === "AbortError" || (auto && err.name === "NotAllowedError"))) { playFail = null; clearPlaying(); return; }
+      handleAudioFail(token);
+    });
   }
   // 🔊 control: plays in-app when we have a clip, otherwise links to Nkọwa okwu.
   // SpeakerButton (44px). badge=true adds the "native speaker" Badge after in-app clips.
@@ -160,11 +179,27 @@
       && each(d.levels, (l) => o(l) && o(l.r) && (l.carry === undefined || Array.isArray(l.carry)))
       && each(d.daily, (x) => o(x) && n(x.score) && n(x.total)) && each(d.xpByDay, n);
   }
-  let S = defaults(), rawSaved = null;
-  try { rawSaved = localStorage.getItem(STORE_KEY); if (rawSaved) { const d = JSON.parse(rawSaved); if (!okState(d)) throw new Error("bad shape"); S = Object.assign(defaults(), d); } }
-  catch (e) {
+  function parseState(raw) {
+    if (!raw) return null;
+    try { const d = JSON.parse(raw); return okState(d) ? d : null; } catch (e) { return null; }
+  }
+  let S = defaults(), rawSaved = null, lastRaw = null;
+  try {
+    rawSaved = localStorage.getItem(STORE_KEY);
+    if (rawSaved) {
+      const d = parseState(rawSaved);
+      if (!d) throw new Error("bad shape");
+      S = Object.assign(defaults(), d);
+      lastRaw = rawSaved;
+    }
+  } catch (e) {
     S = defaults();
-    if (rawSaved) { try { localStorage.setItem(BACKUP_KEY, rawSaved); } catch (e2) { /* nothing more we can do */ } toast("Your saved progress could not be read. A copy was kept (More, Restore)."); }
+    if (rawSaved) {
+      try { localStorage.setItem(CORRUPT_KEY, rawSaved); } catch (e2) { /* nothing more we can do */ }
+      let canRestore = false;
+      try { canRestore = !!parseState(localStorage.getItem(BACKUP_KEY)); } catch (e2) { /* storage blocked */ }
+      toast(canRestore ? "Your saved progress could not be read. You can restore your backup in More, Restore." : "Your saved progress could not be read. A copy was kept in this browser.");
+    }
   }
 
   /* ───────────── levels (work packages A/B): data-driven, 3 levels per skill now, 5 later ─────────────
@@ -210,15 +245,44 @@
     Object.values(S.levels).forEach((l) => { if (Array.isArray(l.carry)) l.carry = [...new Set(l.carry.map(igOf))]; });
   }
   migrateState();
-  let saveWarned = false;
-  function save() {
-    try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); }
-    catch (e) { if (!saveWarned) { saveWarned = true; toast("This browser can't save your progress. Use Export to keep a copy."); } }
+  function adoptRaw(raw) {
+    const d = parseState(raw);
+    if (!d) return false;
+    S = Object.assign(defaults(), d);
+    migrateState();
+    lastRaw = raw;
+    return true;
   }
-  function liveStreak() { if (!S.lastActive) return 0; return (S.lastActive === today() || S.lastActive === addDays(today(), -1)) ? S.streak : 0; }
+  function syncFromStorage() {
+    let cur = null;
+    try { cur = localStorage.getItem(STORE_KEY); } catch (e) { return false; }
+    if (!cur || cur === lastRaw) return false;
+    return adoptRaw(cur);
+  }
+  function save(fn, opts) {
+    const replace = opts && opts.replace, rollback = opts && opts.rollback;
+    if (!replace) syncFromStorage();
+    const prev = rollback ? JSON.stringify(S) : null;
+    if (fn) fn();
+    const raw = JSON.stringify(S);
+    try {
+      localStorage.setItem(STORE_KEY, raw);
+      lastRaw = raw;
+      return true;
+    } catch (e) {
+      if (rollback) { S = Object.assign(defaults(), JSON.parse(prev)); migrateState(); }
+      toast("This browser can't save your progress. Use Export to keep a copy.");
+      return false;
+    }
+  }
+  function liveStreak() {
+    if (!S.lastActive) return 0;
+    const t = today();
+    return (S.lastActive === t || S.lastActive === addDays(t, -1) || S.lastActive === addDays(t, 1)) ? S.streak : 0;
+  }
   function markActive() {
     const t = today();
-    if (S.lastActive === t) return;
+    if (S.lastActive === t || S.lastActive === addDays(t, 1)) return;
     S.streak = S.lastActive === addDays(t, -1) ? S.streak + 1 : 1;
     S.lastActive = t;
   }
@@ -843,6 +907,14 @@
     R.queue.forEach((q, k) => { if (q.type === "card" || q.noCount) return; if (q.extra) { if (k <= R.i) ext++; } else { base++; if (k <= R.i) pos++; } });
     return Math.max(1, pos) + "/" + base + (ext ? " +" + ext : "");
   }
+  const letterHintHtml = (it) => `<span class="text-gloss">${esc(String(it.en).replace(/^[a-z]+ '[^']*' — /, ""))}</span>`;
+  function showLetterHint(ex) {
+    ex.noAudio = true;
+    const p = app.querySelector(".mi-prompt"), w = app.querySelector(".mi-prompt-word");
+    if (p) p.textContent = "Which letter sounds like this?";
+    if (w) w.innerHTML = letterHintHtml(ex.item);
+    document.getElementById("skip-listen")?.remove();
+  }
   const levelName = (key) => (LEVEL_DEFS[key] || {}).name || key;
 
   function renderStep() {
@@ -891,8 +963,8 @@
       let correct, opts, prompt, label;
       if (hear) {
         correct = it.ig; opts = shuffle([it, ...distract(it, "ig", 3)]).map((o) => o.ig);
-        if (audioFor(it)) { label = "Which letter do you hear?"; prompt = listen(it); }
-        else { label = "Which letter sounds like this?"; prompt = `<span class="text-gloss">${esc(String(it.en).replace(/^[a-z]+ '[^']*' — /, ""))}</span>`; }
+        if (audioFor(it) && !ex.noAudio) { label = "Which letter do you hear?"; prompt = listen(it); foot += skipListen; }
+        else { label = "Which letter sounds like this?"; prompt = letterHintHtml(it); }
       } else {
         const w = letterWord(it); correct = w; label = "Which word starts with this letter?";
         const L = plain(it.ig), bad = ALL_ITEMS().filter((p) => p !== it && p._ctx.les.type === "letters").map(letterWord).filter((x) => x && !plain(x).startsWith(L) && x !== w);
@@ -969,7 +1041,7 @@
     // "Hear it first": auto-play once on new-word cards and speaking prompts.
     if (S.autoAudio && (ex.type === "intro" || ex.type === "new-word" || ex.type === "speak" || ex.type === "mc-lhear" || ex.type === "listen-mc" || ex.type === "listen-tap")) {
       const a = audioFor(ex.item), btn = app.querySelector(".mi-runner-body button[data-audio]");
-      if (a) setTimeout(() => { if (R && R.queue[R.i] === ex && !R.state.answered) playClip(a.file, btn); }, durBase());
+      if (a) setTimeout(() => { if (R && R.queue[R.i] === ex && !R.state.answered && !ex.noAudio) playClip(a.file, btn, true); }, durBase());
     }
   }
 
@@ -985,6 +1057,7 @@
       bindMc();
       const sm = document.getElementById("showme");
       if (sm) sm.onclick = () => showMe(ex); // NEW WORD hint: reveals the answer, counts as seen, not an error
+      if (ex.type === "mc-lhear") { const sk = document.getElementById("skip-listen"); if (sk) sk.onclick = () => { stopAudio(); showLetterHint(ex); }; }
     }
     if (ex.type === "type") {
       const ta = document.getElementById("answer");
@@ -1018,7 +1091,8 @@
         const ok = sel.dataset.key === b.dataset.key;
         const pair = [sel, b]; sel = null;
         pair.forEach((x) => { x.classList.remove("is-selected"); x.classList.add(ok ? "is-correct" : "is-wrong"); });
-        grade(pair[0].dataset.key, ok); if (!ok) { grade(pair[1].dataset.key, false); R.state.mistakes++; pair.forEach((x) => { const v = itemIndex[x.dataset.key]; if (v) R.missed.set(v.item._key, v.item); }); }
+        save(() => { grade(pair[0].dataset.key, ok); if (!ok) grade(pair[1].dataset.key, false); });
+        if (!ok) { R.state.mistakes++; pair.forEach((x) => { const v = itemIndex[x.dataset.key]; if (v) R.missed.set(v.item._key, v.item); }); }
         setTimeout(() => {
           if (!R || R.queue[R.i] !== ex) return; // quit or moved on meanwhile
           pair.forEach((x) => { x.classList.remove("is-correct", "is-wrong"); if (ok) { x.classList.add("is-matched"); x.disabled = true; } });
@@ -1045,12 +1119,17 @@
   function bindSpeak(ex) {
     const mic = document.getElementById("mic"), status = document.getElementById("mic-status"), out = document.getElementById("speak-result");
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    let rec = null, recog = null, chunks = [], heard = [], recording = false, stream = null, autoFailed = !SR || !S.speakAuto;
+    let rec = null, recog = null, chunks = [], heard = [], recording = false, starting = false, disposed = false;
+    let stream = null, autoFailed = !SR || !S.speakAuto, maxTimer = null, endTimer = null, recSession = 0;
+    const clearTimers = () => { clearTimeout(maxTimer); maxTimer = null; clearTimeout(endTimer); endTimer = null; };
+    const releaseMic = () => { if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; } };
+    const resetMicUi = () => { recording = false; mic.classList.remove("is-recording"); mic.innerHTML = ICON.mic; mic.setAttribute("aria-label", "Record"); };
     R.stopMic = () => {
-      recording = false;
-      if (rec) rec.onstop = null;
-      if (stream) stream.getTracks().forEach((t) => t.stop());
-      if (recog) recog.abort();
+      disposed = true; recording = false; recSession++;
+      clearTimers();
+      if (rec) { rec.onstop = null; rec.onerror = null; try { if (rec.state !== "inactive") rec.stop(); } catch (e) {} rec = null; }
+      releaseMic();
+      if (recog) { try { recog.abort(); } catch (e) {} recog = null; }
     };
     document.getElementById("skip-speak").onclick = () => {
       // Like Duolingo: skip speaking for the rest of this session.
@@ -1064,12 +1143,16 @@
       document.getElementById("sg-yes").onclick = () => submit(true, ex.item.ig);
       document.getElementById("sg-no").onclick = () => submit(false, ex.item.ig);
     };
-    const finish = () => {
-      if (!mic.isConnected) return;
-      recording = false; mic.classList.remove("is-recording"); mic.innerHTML = ICON.mic; mic.setAttribute("aria-label", "Record");
-      if (stream) stream.getTracks().forEach((t) => t.stop());
+    const finish = (errNote) => {
+      clearTimers();
+      releaseMic();
+      if (disposed || !mic.isConnected) return;
+      resetMicUi();
+      const mime = rec?.mimeType || "";
+      rec = null;
+      if (errNote) { status.textContent = "Tap the mic to try again."; return selfGrade(errNote); }
       // Original / You: two SpeakerButtons instead of a native <audio controls> bar.
-      const own = chunks.length ? URL.createObjectURL(new Blob(chunks, { type: rec.mimeType })) : "";
+      const own = chunks.length ? URL.createObjectURL(new Blob(chunks, { type: mime })) : "";
       const playback = own ? `<div class="mi-playback">
           <div class="mi-playback-item">${speakerBtn(ex.item, false)}<span class="text-caption mi-muted">Original</span></div>
           <div class="mi-playback-item"><button type="button" class="mi-speaker" data-audio="${esc(own)}" aria-label="Play your recording">${ICON.speaker}</button><span class="text-caption mi-muted">You</span></div>
@@ -1088,33 +1171,72 @@
       selfGrade(playback ? "Play yourself back:" : "", playback);
     };
     mic.onclick = async () => {
-      if (R.state.answered) return;
-      if (recording) { try { rec && rec.state !== "inactive" && rec.stop(); } catch (e) {} try { recog && recog.stop(); } catch (e) {} if (!rec) finish(); return; }
+      if (R.state.answered || starting) return;
+      if (recording) {
+        clearTimers();
+        try { recog && recog.stop(); } catch (e) {}
+        if (rec && rec.state !== "inactive") { try { rec.stop(); return; } catch (e) {} }
+        finish();
+        return;
+      }
+      clearTimers(); releaseMic();
       chunks = []; heard = []; out.innerHTML = ""; stopAudio();
+      const session = ++recSession;
+      let myRec = null;
+      starting = true;
       try {
-        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        if (!mic.isConnected) return stream.getTracks().forEach((t) => t.stop());
-        rec = new MediaRecorder(stream);
-        rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
-        rec.onstop = () => setTimeout(finish, autoFailed ? 0 : 400);
-        rec.start();
+        const s = await navigator.mediaDevices.getUserMedia({ audio: true });
+        if (disposed || !mic.isConnected || R?.state?.answered || session !== recSession) {
+          s.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        stream = s;
+        myRec = new MediaRecorder(stream);
+        rec = myRec;
+        myRec.ondataavailable = (e) => { if (session === recSession && e.data.size) chunks.push(e.data); };
+        myRec.onstop = () => {
+          if (session !== recSession) return;
+          clearTimers(); releaseMic();
+          endTimer = setTimeout(() => { if (session === recSession) finish(); }, autoFailed ? 0 : 400);
+        };
+        myRec.onerror = () => {
+          if (session !== recSession) return;
+          try { recog && recog.abort(); } catch (e) {}
+          recog = null;
+          myRec.onstop = null; myRec.onerror = null;
+          finish("Recording didn't work. Tap the mic to try again, or grade yourself:");
+        };
+        myRec.start();
       } catch (e) {
-        if (stream) stream.getTracks().forEach((t) => t.stop());
+        releaseMic();
         rec = null;
         status.textContent = "";
         return selfGrade("Microphone isn't available here (check the browser's mic permission). Say it out loud anyway!");
+      } finally {
+        starting = false;
       }
       if (!autoFailed) {
+        let srFailed = false;
         try {
-          recog = new SR(); recog.lang = "ig-NG"; recog.maxAlternatives = 5; recog.interimResults = false;
-          recog.onresult = (e) => { for (const r of e.results) for (const alt of r) heard.push(alt.transcript); };
-          recog.onerror = (e) => { if (["language-not-supported", "not-allowed", "service-not-allowed", "network"].includes(e.error)) { autoFailed = true; S.speakAuto = false; save(); } };
-          recog.onend = () => { if (recording && rec && rec.state !== "inactive") rec.stop(); };
-          recog.start();
+          const myRecog = new SR();
+          recog = myRecog;
+          myRecog.lang = "ig-NG"; myRecog.maxAlternatives = 5; myRecog.interimResults = false;
+          myRecog.onresult = (e) => { if (session === recSession) for (const r of e.results) for (const alt of r) heard.push(alt.transcript); };
+          myRecog.onerror = (e) => {
+            srFailed = true;
+            if (["language-not-supported", "not-allowed", "service-not-allowed", "network"].includes(e.error)) { autoFailed = true; save(() => { S.speakAuto = false; }); }
+          };
+          myRecog.onend = () => { if (session === recSession && !autoFailed && !srFailed && recording && rec === myRec && rec.state !== "inactive") { try { rec.stop(); } catch (e) { finish(); } } };
+          myRecog.start();
         } catch (e) { autoFailed = true; }
       }
       recording = true; mic.classList.add("is-recording"); mic.innerHTML = ICON.stop; mic.setAttribute("aria-label", "Stop recording"); status.textContent = "Recording… tap stop when you've finished.";
-      setTimeout(() => { if (recording && rec && rec.state !== "inactive") { try { recog && recog.stop(); } catch (e) {} rec.stop(); } }, 8000);
+      maxTimer = setTimeout(() => {
+        if (session === recSession && recording && rec === myRec && rec.state !== "inactive") {
+          try { recog && recog.stop(); } catch (e) {}
+          try { rec.stop(); } catch (e) { finish(); }
+        }
+      }, 8000);
     };
   }
 
@@ -1127,7 +1249,6 @@
     ex.answeredOnce = true;
     R.answered++;
     if (ok) R.correct++; else R.wrong++;
-    grade(ex.item._key, ok);
     if (ok && ex.prev) R.carryOk.add(ex.item._key);
     // Mistakes (not in the daily test, which is scored once): re-asked 4-6 exercises later as a DIFFERENT type,
     // then again at the end of the level as PREVIOUS MISTAKE (see renderStep), and carried to the next level.
@@ -1168,7 +1289,7 @@
     const cont = document.getElementById("cont");
     cont.focus();
     cont.onclick = () => { R.i++; renderStep(); };
-    save();
+    save(() => grade(ex.item._key, ok));
   }
 
   function showMe(ex) {
@@ -1189,6 +1310,7 @@
 
   function finishRun() {
     const r = R; R = null;
+    syncFromStorage();
     document.body.classList.remove("in-lesson");
     const scored = r.answered || 1;
     const acc = Math.round((r.correct / scored) * 100);
@@ -1433,7 +1555,7 @@
     bind(ex) {
       bindDnext(); bindDlgReveal(ex);
       const a = ex.item && audioFor(ex.item), btn = app.querySelector(".mi-dlg-row.is-now [data-audio]");
-      if (a && S.autoAudio) setTimeout(() => { if (R && R.queue[R.i] === ex) playClip(a.file, btn); }, durBase());
+      if (a && S.autoAudio) setTimeout(() => { if (R && R.queue[R.i] === ex) playClip(a.file, btn, true); }, durBase());
     }
   };
   EXT["dlg-q"] = {
@@ -1644,7 +1766,7 @@
         app.insertAdjacentHTML("beforeend", `<details class="mi-card update"><summary>Curriculum v${esc(C.version)} · updated ${esc(C.updated)}</summary>
           <ul class="mi-list text-gloss">${(C.changelog?.[0]?.changes || []).map((c) => `<li>${esc(c)}</li>`).join("")}</ul>
           <button class="mi-link text-button" id="seen">Dismiss</button></details>`);
-        document.getElementById("seen").onclick = () => { S.seenVersion = C.version; save(); app.querySelector(".update").remove(); };
+        document.getElementById("seen").onclick = () => { if (save(() => { S.seenVersion = C.version; }, { rollback: true })) app.querySelector(".update").remove(); };
       }
     } else document.getElementById("back").onclick = () => backTo("home");
 
@@ -1802,6 +1924,7 @@
     const unsure = Object.values(itemIndex).filter((v) => v.item.unsure).length;
     const clips = Object.entries(AUDIO).sort((a, b) => a[0].localeCompare(b[0]));
     let backup = null; try { backup = localStorage.getItem(BACKUP_KEY); } catch (e) { /* storage blocked */ }
+    const backupData = parseState(backup);
     app.innerHTML = `<h1 class="text-title">More</h1>
       <div class="mi-card"><h2 class="text-heading">Your progress</h2>
         <p class="text-body">${S.xp} XP · ${liveStreak()}-day streak · ${Object.keys(S.completed).length}/${allLessons.length} lessons · ${learned}/${total} words</p>
@@ -1838,15 +1961,27 @@
         <div class="mi-btnrow">
           <button class="mi-btn mi-btn--secondary mi-btn--small text-button" id="export">Export</button>
           <button class="mi-btn mi-btn--secondary mi-btn--small text-button" id="import">Import</button>
-          ${backup ? `<button class="mi-btn mi-btn--secondary mi-btn--small text-button" id="restore">Restore backup</button>` : ""}
+          ${backupData ? `<button class="mi-btn mi-btn--secondary mi-btn--small text-button" id="restore">Restore backup</button>` : ""}
         </div>
-        ${backup ? `<p class="text-caption mi-muted">Importing or restoring first saves your current progress as a backup copy in this browser.</p>` : ""}
+        ${backupData ? `<p class="text-caption mi-muted">Importing or restoring first saves your current progress as a backup copy in this browser.</p>` : ""}
         <button class="mi-btn mi-btn--danger mi-btn--small mi-btn--block text-button" id="reset">Reset everything</button>
         <input type="file" id="file" accept="application/json" hidden></div>`;
-    document.getElementById("goal").onchange = (e) => { S.goal = +e.target.value; save(); toast("Goal saved"); };
-    document.getElementById("speak-on").onchange = (e) => { S.speakOn = e.target.checked; save(); toast(S.speakOn ? "Speaking on" : "Speaking off"); };
-    document.getElementById("auto-audio").onchange = (e) => { S.autoAudio = e.target.checked; save(); toast(S.autoAudio ? "Auto-play on" : "Auto-play off"); };
-    const sr = document.getElementById("speak-retry"); if (sr) sr.onclick = () => { S.speakAuto = true; save(); viewMore(); };
+    document.getElementById("goal").onchange = (e) => {
+      const v = +e.target.value;
+      if (save(() => { S.goal = v; }, { rollback: true })) { refreshStats(); toast("Goal saved"); }
+      else e.target.value = String(S.goal);
+    };
+    document.getElementById("speak-on").onchange = (e) => {
+      const v = e.target.checked;
+      if (save(() => { S.speakOn = v; }, { rollback: true })) { refreshStats(); toast(S.speakOn ? "Speaking on" : "Speaking off"); }
+      else e.target.checked = S.speakOn;
+    };
+    document.getElementById("auto-audio").onchange = (e) => {
+      const v = e.target.checked;
+      if (save(() => { S.autoAudio = v; }, { rollback: true })) { refreshStats(); toast(S.autoAudio ? "Auto-play on" : "Auto-play off"); }
+      else e.target.checked = S.autoAudio;
+    };
+    const sr = document.getElementById("speak-retry"); if (sr) sr.onclick = () => { if (save(() => { S.speakAuto = true; }, { rollback: true })) { refreshStats(); viewMore(); } };
     const ib = document.getElementById("install");
     if (ib) ib.onclick = async () => {
       const p = installPrompt; installPrompt = null;
@@ -1860,12 +1995,22 @@
     const file = document.getElementById("file");
     document.getElementById("import").onclick = () => file.click();
     // Replace the whole state after an in-page confirmation. The current progress goes to BACKUP_KEY first
-    // (so a restore can itself be undone); if that copy can't be written, nothing is replaced.
-    const askReplace = (d, title, okLabel) => confirmBox(title,
-      `You have ${S.xp} XP and ${Object.keys(S.completed).length} lessons done. The replacement has ${d.xp} XP and ${Object.keys(d.completed).length}. Your current progress is kept as a backup copy first.`, okLabel, () => {
-        try { localStorage.setItem(BACKUP_KEY, JSON.stringify(S)); } catch (e) { return toast("Couldn't keep a backup copy, so nothing was changed."); }
-        S = Object.assign(defaults(), d); migrateState(); save(); refreshStats(); toast("Progress replaced"); viewMore();
-      });
+    // (so a restore can itself be undone); if that copy or the new state can't be written, nothing is replaced.
+    const askReplace = (d, title, okLabel) => {
+      syncFromStorage();
+      confirmBox(title,
+        `You have ${S.xp} XP and ${Object.keys(S.completed).length} lessons done. The replacement has ${d.xp} XP and ${Object.keys(d.completed).length}. Your current progress is kept as a backup copy first.`, okLabel, () => {
+          syncFromStorage();
+          let prevBackup = null; try { prevBackup = localStorage.getItem(BACKUP_KEY); } catch (e) {}
+          try { localStorage.setItem(BACKUP_KEY, JSON.stringify(S)); } catch (e) { return toast("Couldn't keep a backup copy, so nothing was changed."); }
+          if (!save(() => { S = Object.assign(defaults(), d); migrateState(); }, { replace: true, rollback: true })) {
+            try { if (prevBackup === null) localStorage.removeItem(BACKUP_KEY); else localStorage.setItem(BACKUP_KEY, prevBackup); } catch (e) {}
+            refreshStats(); viewMore();
+            return;
+          }
+          refreshStats(); toast("Progress replaced"); viewMore();
+        });
+    };
     file.onchange = async () => {
       let d; try { d = JSON.parse(await file.files[0].text()); } catch (e) { /* not JSON */ }
       file.value = "";
@@ -1874,11 +2019,16 @@
     };
     const rb = document.getElementById("restore");
     if (rb) rb.onclick = () => {
-      let d; try { d = JSON.parse(backup); } catch (e) { /* damaged copy */ }
-      if (!okState(d)) return toast("The backup copy can't be used.");
+      let raw = backup; try { raw = localStorage.getItem(BACKUP_KEY); } catch (e) {}
+      const d = parseState(raw);
+      if (!d) return toast("The backup copy can't be used.");
       askReplace(d, "Restore the backup copy?", "Restore");
     };
-    document.getElementById("reset").onclick = () => { if (confirm("Delete ALL progress? This cannot be undone.")) { S = defaults(); save(); refreshStats(); go("home"); } };
+    document.getElementById("reset").onclick = () => {
+      if (confirm("Delete ALL progress? This cannot be undone.")) {
+        if (save(() => { S = defaults(); }, { replace: true, rollback: true })) { refreshStats(); go("home"); }
+      }
+    };
   }
 
   /* ───────────── installable app (PWA) ───────────── */
@@ -2024,14 +2174,30 @@
     }
     if (e.key === "Escape") document.getElementById("back")?.click();
   });
+  let clicked = null;
+  document.addEventListener("pointerdown", (e) => { clicked = e.target.closest?.("button, a[href]"); });
   document.addEventListener("keydown", (e) => {
     if (!R) return;
     if (e.key === "Escape") return backTo();
     const tag = (e.target.tagName || "").toLowerCase();
     if (tag === "textarea" || tag === "input") return;
     if (/^[1-4]$/.test(e.key)) { const b = app.querySelectorAll(".mi-choices .mi-choice")[+e.key - 1]; if (b && !R.queue[R.i].type.startsWith("match")) b.click(); }
-    if (e.key === "Enter") { const b = document.getElementById("cont") || document.getElementById("next") || document.getElementById("dnext") || document.getElementById("check"); if (b && !b.disabled && e.target !== b) { e.preventDefault(); b.click(); } }
+    if (e.key === "Tab") clicked = null;
+    // A button reached by keyboard keeps its own Enter. On the one just clicked, Enter still checks the answer.
+    const btn = e.target.closest?.("button, a[href]");
+    if (e.key === "Enter" && (!btn || btn === clicked)) { const b = document.getElementById("cont") || document.getElementById("next") || document.getElementById("dnext") || document.getElementById("check"); if (b && !b.disabled) { e.preventDefault(); b.click(); } }
   });
-  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { nextSkill, okState, typedGrade, grade, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx, dlgTf, plain, enOverlap, numVal });
+  function onExternalSync() {
+    refreshStats();
+    if (!R && !sheetEl && !history.state?.run && !document.body.classList.contains("results")) renderRoute();
+  }
+  window.addEventListener("storage", (e) => {
+    if (e.key !== STORE_KEY || !e.newValue || e.newValue === lastRaw) return;
+    if (adoptRaw(e.newValue)) onExternalSync();
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && syncFromStorage()) onExternalSync();
+  });
+  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { nextSkill, okState, typedGrade, grade, save, liveStreak, markActive, finishRun, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx, dlgTf, plain, enOverlap, numVal });
   renderRoute();
 })();

@@ -8,22 +8,48 @@ const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
 const stub = new Proxy(function () {}, { get: (t, k) => (k === Symbol.toPrimitive ? () => "" : k === "length" ? 0 : k === "then" ? undefined : stub), apply: () => stub, construct: () => stub, set: () => true });
 
 // Loads the app with the given localStorage contents; returns { dbg (the debug hooks), C (curriculum), ls (the storage map) }.
-function load(stored, sentences) {
-  const ls = Object.assign({}, stored);
+function load(stored, sentences, opts) {
+  opts = opts || {};
+  const ls = opts.sharedLs || Object.assign({}, stored);
+  const listeners = {}, toasts = [];
+  const docStub = new Proxy(stub, {
+    get(t, k) {
+      if (k === "createElement") return () => {
+        const el = { setAttribute() {}, remove() {}, className: "", _text: "" };
+        Object.defineProperty(el, "textContent", { get: () => el._text, set: (v) => { el._text = String(v); toasts.push(el._text); } });
+        return el;
+      };
+      if (k === "addEventListener") return (ev, fn) => { (listeners["doc:" + ev] = listeners["doc:" + ev] || []).push(fn); };
+      if (k === "hidden") return false;
+      return stub[k];
+    }
+  });
   const w = {
     history: { state: null, pushState(s) { this.state = s; }, replaceState(s) { this.state = s; } },
-    document: stub, navigator: {}, console, URL, setTimeout: () => 0, Audio: function () { return stub; }, matchMedia: () => ({ matches: false }),
+    document: docStub, navigator: {}, console, URL, setTimeout: () => 0, Audio: function () { return stub; }, matchMedia: () => ({ matches: false }),
     getComputedStyle: () => ({ getPropertyValue: () => "250" }), location: { hash: "", hostname: "localhost" },
-    localStorage: { getItem: (k) => (k in ls ? ls[k] : null), setItem: (k, v) => { ls[k] = String(v); } }
+    localStorage: {
+      getItem: (k) => (k in ls ? ls[k] : null),
+      setItem: (k, v) => { if (opts.failSet && opts.failSet(k, String(v))) throw new Error("QuotaExceededError"); ls[k] = String(v); },
+      removeItem: (k) => { delete ls[k]; }
+    }
   };
-  w.window = w; w.addEventListener = () => {}; w.scrollTo = () => {};
+  if (opts.now) {
+    const RealDate = Date, fixed = new RealDate(opts.now).valueOf();
+    w.Date = class FakeDate extends RealDate {
+      constructor(...a) { super(...(a.length ? a : [fixed])); }
+      static now() { return fixed; }
+    };
+  }
+  w.window = w; w.addEventListener = (ev, fn) => { (listeners[ev] = listeners[ev] || []).push(fn); }; w.scrollTo = () => {};
   vm.createContext(w);
   ["data/curriculum.js", "data/places.js", "data/sentences.js", "data/audio.js"].forEach((f) => vm.runInContext(read(f), w, { filename: f }));
   if (sentences) w.SENTENCES = sentences;
   vm.runInContext(read("js/app.js"), w, { filename: "js/app.js" });
-  return { dbg: w.__mmutaDebug, C: w.CURRICULUM, ls, W: w };
+  const emit = (ev, e) => (listeners[ev] || []).forEach((fn) => fn(e));
+  return { dbg: w.__mmutaDebug, C: w.CURRICULUM, ls, W: w, toasts, emit };
 }
-const KEY = "mmuta-igbo-v1", BACKUP = KEY + "-backup";
+const KEY = "mmuta-igbo-v1", BACKUP = KEY + "-backup", CORRUPT = KEY + "-corrupt";
 const json = (v) => JSON.parse(JSON.stringify(v)); // vm objects -> plain objects, so deepStrictEqual works across realms
 let n = 0;
 const test = (name, f) => { f(); n++; console.log("ok  " + name); };
@@ -89,8 +115,127 @@ test("import / load validation rejects bad data", () => {
     { xp: 1, completed: {}, words: {}, goal: 0 }, { xp: 1, completed: {}, words: {}, levels: { x: { carry: [] } } },
     { xp: 1, completed: {}, words: {}, daily: { d: { score: "<b>", total: 1 } } }, { xp: 1, completed: {}, words: {}, xpByDay: { d: "<i>" } }
   ].forEach((bad) => assert.ok(!dbg.okState(bad), "should reject " + JSON.stringify(bad)));
-  const r = load({ [KEY]: '{"xp":5}' }); // a damaged saved state is kept as a copy, not silently overwritten
-  assert.strictEqual(r.ls[BACKUP], '{"xp":5}'); assert.strictEqual(r.dbg.S.xp, 0);
+  const r = load({ [KEY]: '{"xp":5}' }); // a damaged saved state is kept under its own key, not over a backup
+  assert.strictEqual(r.ls[CORRUPT], '{"xp":5}'); assert.strictEqual(r.ls[BACKUP], undefined); assert.strictEqual(r.dbg.S.xp, 0);
+});
+
+test("normal and old-format profiles load and save with nothing lost", () => {
+  const [A, B] = lessons, a1 = A.items[0].ig, b1 = B.items[0].ig;
+  const normal = {
+    xp: 340, streak: 7, lastActive: "2026-12-15", goal: 50, seenVersion: C.version,
+    speakOn: false, speakAuto: false, autoAudio: false,
+    completed: { [A.id]: { times: 2, best: 95, date: "2026-12-14" } },
+    levels: { [A.id]: { r: { meet: { acc: 95, best: 95, n: 2, date: "2026-12-14" } }, carry: [a1] } },
+    nodes: { "pr:greetings:1": { n: 1, best: 90, date: "2026-12-15" } },
+    words: { [a1]: { s: 4, seen: 8, wrong: 1, last: "2026-12-15", due: "2026-12-22" } },
+    daily: { "2026-12-15": { score: 9, total: 10 } }, xpByDay: { "2026-12-15": 60 }
+  };
+  const r1 = load({ [KEY]: JSON.stringify(normal) });
+  assert.strictEqual(r1.dbg.save(), true);
+  assert.deepStrictEqual(JSON.parse(r1.ls[KEY]), normal);
+  const old = {
+    xp: 85, streak: 2, lastActive: "2026-11-10", goal: 20,
+    completed: { [A.id]: { times: 1, best: 80, date: "2026-11-01" }, "retired-id": { times: 1, best: 70, date: "2026-10-01" } },
+    words: { [A.id + "|" + a1]: { s: 3, seen: 4, wrong: 0, last: "2026-11-01", due: "2026-11-05" }, [B.id + "|" + b1]: { s: 1, seen: 1, wrong: 0, last: "2026-11-01", due: "2026-11-02" } },
+    levels: { [B.id]: { r: {}, carry: [B.id + "|" + b1] } },
+    daily: { "2026-11-09": { score: 8, total: 10 } }, xpByDay: { "2026-11-09": 30 }
+  };
+  const r2 = load({ [KEY]: JSON.stringify(old) });
+  assert.strictEqual(r2.dbg.save(), true);
+  const savedOld = JSON.parse(r2.ls[KEY]);
+  assert.strictEqual(savedOld.xp, 85); assert.strictEqual(savedOld.streak, 2);
+  assert.deepStrictEqual(savedOld.completed, old.completed);
+  assert.deepStrictEqual(savedOld.daily, old.daily); assert.deepStrictEqual(savedOld.xpByDay, old.xpByDay);
+  assert.strictEqual(savedOld.words[a1].s, 3); assert.strictEqual(savedOld.words[b1].s, 1);
+  assert.deepStrictEqual(savedOld.levels[B.id].carry, [b1]);
+});
+
+test("KPR-1: two tabs stay in sync, asleep tab catches up, in-progress lesson still counts", () => {
+  const [A, B] = lessons;
+  const seed = { xp: 50, streak: 1, lastActive: "2026-12-16", completed: {}, levels: {}, nodes: {}, words: {}, daily: {}, xpByDay: { "2026-12-16": 50 }, goal: 30, seenVersion: null, speakOn: true, speakAuto: true, autoAudio: true };
+  const shared = { [KEY]: JSON.stringify(seed) };
+  const tabA = load(null, null, { sharedLs: shared });
+  const tabB = load(null, null, { sharedLs: shared });
+  // Tab A saves newer progress; storage event updates Tab B immediately
+  tabA.dbg.save(() => { tabA.dbg.S.xp += 10; tabA.dbg.S.completed[A.id] = { times: 1, best: 100, date: "2026-12-16" }; });
+  tabB.emit("storage", { key: KEY, newValue: shared[KEY] });
+  assert.strictEqual(tabB.dbg.S.xp, 60);
+  assert.ok(tabB.dbg.S.completed[A.id]);
+  // Tab B is asleep (no storage event) while Tab A saves again; Tab B catches up before saving a setting
+  tabA.dbg.save(() => { tabA.dbg.S.xp += 15; tabA.dbg.S.nodes["n1"] = { n: 1, best: 100, date: "2026-12-16" }; });
+  tabB.dbg.save(() => { tabB.dbg.S.autoAudio = false; });
+  const afterSetting = JSON.parse(shared[KEY]);
+  assert.strictEqual(afterSetting.xp, 75);
+  assert.ok(afterSetting.nodes.n1);
+  assert.strictEqual(afterSetting.autoAudio, false);
+  // Tab B starts a lesson, Tab A saves while Tab B is asleep, Tab B finishes its lesson -> both count
+  tabB.dbg.startLevel(B.id, "meet");
+  tabA.dbg.save(() => { tabA.dbg.S.xp += 20; tabA.dbg.S.nodes["n2"] = { n: 1, best: 90, date: "2026-12-16" }; });
+  tabB.dbg.finishRun();
+  const afterFinish = JSON.parse(shared[KEY]);
+  assert.strictEqual(afterFinish.xp, 105);
+  assert.ok(afterFinish.nodes.n2);
+  assert.ok(afterFinish.levels[B.id] && afterFinish.levels[B.id].r.meet);
+});
+
+test("KPR-2: damaged progress keeps valid backup intact and only points to Restore when usable", () => {
+  const validBackup = JSON.stringify({ xp: 250, streak: 4, lastActive: "2026-12-15", completed: {}, levels: {}, nodes: {}, words: {}, daily: {}, xpByDay: {}, goal: 30 });
+  const corrupt = '{"xp": 500, "completed": {BROKEN';
+  const r1 = load({ [KEY]: corrupt, [BACKUP]: validBackup });
+  assert.strictEqual(r1.ls[BACKUP], validBackup);
+  assert.strictEqual(r1.ls[CORRUPT], corrupt);
+  assert.ok(r1.toasts.some((t) => /Restore/i.test(t)));
+  const r2 = load({ [KEY]: corrupt });
+  assert.strictEqual(r2.ls[BACKUP], undefined);
+  assert.strictEqual(r2.ls[CORRUPT], corrupt);
+  assert.ok(r2.toasts.length > 0 && r2.toasts.every((t) => !/Restore/i.test(t)));
+  const r3 = load({ [KEY]: corrupt, [BACKUP]: "{BAD" });
+  assert.strictEqual(r3.ls[BACKUP], "{BAD");
+  assert.strictEqual(r3.ls[CORRUPT], corrupt);
+  assert.ok(r3.toasts.every((t) => !/Restore/i.test(t)));
+});
+
+test("KPR-3: save() reports failure, never silences later failures, and rolls back when requested", () => {
+  const init = { xp: 100, streak: 2, lastActive: "2026-12-16", completed: {}, levels: {}, nodes: {}, words: {}, daily: {}, xpByDay: {}, goal: 30, seenVersion: null, speakOn: true, speakAuto: true, autoAudio: true };
+  let block = false;
+  const r = load({ [KEY]: JSON.stringify(init) }, null, { failSet: () => block });
+  assert.strictEqual(r.dbg.save(), true);
+  block = true;
+  assert.strictEqual(r.dbg.save(() => { r.dbg.S.speakOn = false; }, { rollback: true }), false);
+  assert.strictEqual(r.dbg.S.speakOn, true);
+  assert.strictEqual(JSON.parse(r.ls[KEY]).speakOn, true);
+  assert.strictEqual(r.toasts.length, 1);
+  // Second failure must NOT be silenced
+  assert.strictEqual(r.dbg.save(() => { r.dbg.S.autoAudio = false; }, { rollback: true }), false);
+  assert.strictEqual(r.dbg.S.autoAudio, true);
+  assert.strictEqual(r.toasts.length, 2);
+  // Failed import replacement keeps old state in memory and storage
+  assert.strictEqual(r.dbg.save(() => { r.dbg.S.xp = 999; }, { replace: true, rollback: true }), false);
+  assert.strictEqual(r.dbg.S.xp, 100);
+  assert.strictEqual(JSON.parse(r.ls[KEY]).xp, 100);
+  assert.strictEqual(r.toasts.length, 3);
+});
+
+test("KPR-6: time zone 1 day ahead keeps streak and date; 2+ days ahead does not freeze streak", () => {
+  const mk = (lastActive, streak) => load({ [KEY]: JSON.stringify({ xp: 200, streak, lastActive, completed: {}, words: {} }) }, null, { now: "2026-12-15T20:30:00" });
+  // 1 day ahead (e.g. Lagos Dec 16 -> New York Dec 15)
+  const ahead1 = mk("2026-12-16", 15);
+  assert.strictEqual(ahead1.dbg.liveStreak(), 15);
+  ahead1.dbg.markActive();
+  assert.strictEqual(ahead1.dbg.S.streak, 15);
+  assert.strictEqual(ahead1.dbg.S.lastActive, "2026-12-16");
+  // 2 days ahead (wrong phone clock): must NOT freeze streak
+  const ahead2 = mk("2026-12-17", 15);
+  assert.strictEqual(ahead2.dbg.liveStreak(), 0);
+  ahead2.dbg.markActive();
+  assert.strictEqual(ahead2.dbg.S.streak, 1);
+  assert.strictEqual(ahead2.dbg.S.lastActive, "2026-12-15");
+  // Normal yesterday still increments
+  const yest = mk("2026-12-14", 14);
+  assert.strictEqual(yest.dbg.liveStreak(), 14);
+  yest.dbg.markActive();
+  assert.strictEqual(yest.dbg.S.streak, 15);
+  assert.strictEqual(yest.dbg.S.lastActive, "2026-12-15");
 });
 
 test("grading: alternatives and same-English items are accepted, wrong answers and a missing dot are not", () => {
