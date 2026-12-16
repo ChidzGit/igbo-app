@@ -5,8 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Mmụta Igbo</title>
   <meta name="description" content="Learn Igbo every day: sections, lessons and daily tests built from free resources.">
-  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#1c1f2b" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f5f4ee" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#101528" media="(prefers-color-scheme: dark)">
+  <link rel="preload" href="img/town.webp" as="image">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -17,35 +18,63 @@
        the system fallbacks in css/style.css take over if they never load. -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;500;600;700&family=Nunito:wght@700;800;900&display=swap">
-  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;500;600;700&family=Nunito:wght@700;800;900&display=swap">
+  <link rel="stylesheet" href="css/style.css?v=15">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🦅</text></svg>">
 </head>
 <body class="text-body">
-  <header class="mi-topbar">
-    <button class="mi-brand text-heading" data-nav="home" aria-label="Mmụta Igbo, home"><span class="mi-brand-mark" aria-hidden="true"><svg class="mi-icon" viewBox="0 0 24 24"><path d="M4 19V5a2 2 0 0 1 2-2h14v16H6a2 2 0 0 0-2 2z"/><path d="M8 7h8"/></svg></span><span>Mmụta Igbo</span></button>
-    <div class="mi-stats">
-      <span class="mi-stat text-option" title="Day streak"><svg class="mi-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c1 3 5 5 5 10a5 5 0 0 1-10 0c0-2 1-3.5 2-4.5 0 2 1 3 2 3 0-3-1-5 1-8.5z"/></svg><span class="sr-only">Day streak</span><b id="stat-streak">0</b></span>
-      <span class="mi-stat text-option" title="Total XP"><svg class="mi-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></svg><span class="sr-only">Total XP</span><b id="stat-xp">0</b></span>
-    </div>
-  </header>
+<svg xmlns="http://www.w3.org/2000/svg" class="defs" aria-hidden="true">
+<defs>
+<symbol id="town-sun" viewBox="0 0 44 40"><path fill="currentColor" stroke="none" d="M2 27h40l-4 4H6zm6 7h28l-6 4H14zm3-10a11 11 0 0 1 22 0z"/><path d="M22 3v5m-10-2 2 4M4 13l4 3M1 22h5M32 6l-2 4m10 3-4 3m7 6h-5" stroke-width="3.5"/></symbol>
+<symbol id="town-home" viewBox="0 0 24 24"><path d="m2 11 10-8 10 8m-17-1v11h5v-7h4v7h5V10"/></symbol>
+<symbol id="town-map" viewBox="0 0 24 24"><path d="m2 5 6-2 8 3 6-2v15l-6 2-8-3-6 2zm6-2v15m8-12v15"/></symbol>
+<symbol id="town-daily" viewBox="0 0 24 24"><rect x="4" y="4.5" width="16" height="17" rx="2"/><path d="M8 2v5m8-5v5M4 10h16m-12 5 3 3 5-5"/></symbol>
+<symbol id="town-book" viewBox="0 0 24 24"><path d="M12 6Q8 3 2 4v15q6-1 10 2 4-3 10-2V4q-6-1-10 2v15"/></symbol>
+<symbol id="town-letters" viewBox="0 0 24 24"><path d="M1 19 7 4l6 15M3 14h8m5-4q7-2 6 4v5m0-5q-8-1-7 3 1 4 7 0"/></symbol>
+<symbol id="town-more" viewBox="0 0 24 24"><circle cx="4" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="20" cy="12" r="1.5"/></symbol>
+<symbol id="town-fire" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M11 1c1 6-6 8-6 13a7.7 7.7 0 1 0 14-5c0 2-1 3-2 3 0-6-3-9-6-11Z"/><path d="M12 13q-5 7 0 7 5-1 0-7" fill="#11162a" stroke="none"/></symbol>
+<symbol id="town-star" viewBox="0 0 24 24"><path d="m12 2 3 6.5 7 1-5 5 1.2 7-6.2-3.4-6.2 3.4 1.2-7-5-5 7-1z" fill="currentColor" stroke-width="1"/></symbol>
+<symbol id="town-right" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+<symbol id="town-go" viewBox="0 0 24 24"><path d="m4 5 7 7-7 7m9-14 7 7-7 7" stroke-width="3.5"/></symbol>
+<symbol id="town-back" viewBox="0 0 24 24"><path d="m14 5-7 7 7 7"/></symbol>
+<symbol id="town-list" viewBox="0 0 24 24"><path d="M9 6h12M9 12h12M9 18h12M3 6h1m-1 6h1m-1 6h1"/></symbol>
+<symbol id="town-market" viewBox="0 0 24 24"><path d="M2 10h20l-3-6H5zm0 0c0 4 5 4 5 0 0 4 5 4 5 0 0 4 5 4 5 0 0 4 5 4 5 0M4 13v8h16v-8m-11 8v-5h6v5"/></symbol>
+<symbol id="town-school" viewBox="0 0 24 24"><path d="M1 9 12 4l11 5-11 5zM5 11v6q7 5 14 0v-6m3-1v7"/></symbol>
+<symbol id="town-field" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m12 7-5 4 2 5h6l2-5zM12 7V2M7 11l-5-1m15 1 5-1m-7 6 3 4m-9-4-3 4"/></symbol>
+<symbol id="town-street" viewBox="0 0 24 24"><path d="M4 21V5h10v16m0-11h6v11M2 21h20M8 9h2m-2 4h2m-2 4h2m7-3h.3m-.3 3h.3"/></symbol>
+<symbol id="town-bus" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="16" rx="3"/><path d="M4 7h16M4 14h16M7 19v2m10-2v2m-9-4h.1m8 0h.1"/></symbol>
+<symbol id="town-hall" viewBox="0 0 24 24"><path d="m2 9 10-6 10 6zm2 12h16M6 9v9m6-9v9m6-9v9"/></symbol>
+<symbol id="town-check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6" stroke-width="3"/></symbol>
+<symbol id="town-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3"/></symbol>
+<symbol id="town-compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m17 7-3 7-7 3 3-7z" fill="currentColor"/></symbol>
+<symbol id="town-spark" viewBox="0 0 24 24"><path d="M12 1Q13 11 23 12 13 13 12 23 11 13 1 12 11 11 12 1" fill="currentColor"/></symbol>
+</defs>
+</svg>
+  <div id="shell">
+    <header class="status">
+      <button class="brand" data-nav="home" aria-label="Mmụta Igbo, home"><svg class="icon" aria-hidden="true"><use href="#town-sun"/></svg><span lang="ig">Mmụta Igbo</span></button>
+      <div class="score">
+        <svg class="icon" aria-hidden="true"><use href="#town-fire"/></svg><span class="sr-only">Day streak</span><b id="stat-streak">0</b>
+        <i></i><svg class="icon" aria-hidden="true"><use href="#town-star"/></svg><b><span id="stat-xp">0</span> XP</b>
+      </div>
+    </header>
+    <main id="app" tabindex="-1"></main>
+    <nav id="tabs" aria-label="Main">
+      <button class="tab" data-nav="home"><svg class="icon" aria-hidden="true"><use href="#town-map"/></svg>Learn</button>
+      <button class="tab" data-nav="daily"><svg class="icon" aria-hidden="true"><use href="#town-daily"/></svg>Daily test</button>
+      <button class="tab" data-nav="words"><svg class="icon" aria-hidden="true"><use href="#town-book"/></svg>Words</button>
+      <button class="tab" data-nav="letters"><svg class="icon" aria-hidden="true"><use href="#town-letters"/></svg>Letters</button>
+      <button class="tab" data-nav="more"><svg class="icon" aria-hidden="true"><use href="#town-more"/></svg>More</button>
+    </nav>
+  </div>
 
-  <main id="app" tabindex="-1"></main>
-
-  <nav class="mi-tabbar" aria-label="Main">
-    <button class="mi-tab text-caption" data-nav="home"><span class="mi-tab-pill"><svg class="mi-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg></span>Learn</button>
-    <button class="mi-tab text-caption" data-nav="daily"><span class="mi-tab-pill"><svg class="mi-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 3h6v3H9z"/><path d="M9 14l2 2 4-4"/></svg></span>Daily test</button>
-    <button class="mi-tab text-caption" data-nav="words"><span class="mi-tab-pill"><svg class="mi-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5a2 2 0 0 1 2-2h14v16H6a2 2 0 0 0-2 2z"/><path d="M8 7h8"/></svg></span>Words</button>
-    <button class="mi-tab text-caption" data-nav="letters"><span class="mi-tab-pill"><svg class="mi-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 19l4.5-12 4.5 12"/><path d="M4 15h6"/><path d="M21 19v-7a3 3 0 0 0-5.5-1.7"/><circle cx="17.5" cy="15.5" r="3.5"/></svg></span>Letters</button>
-    <button class="mi-tab text-caption" data-nav="more"><span class="mi-tab-pill"><svg class="mi-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></span>More</button>
-  </nav>
-
-  <script src="data/curriculum.js"></script>
-  <script src="data/guides.js"></script><!-- optional -->
-  <script src="data/dialogues.js"></script><!-- optional -->
-  <script src="data/sentences.js"></script><!-- optional -->
-  <script src="data/audio.js"></script><!-- optional: app works without it -->
+  <script src="data/curriculum.js?v=15"></script>
+  <script src="data/places.js?v=15"></script>
+  <script src="data/guides.js?v=15"></script><!-- optional -->
+  <script src="data/dialogues.js?v=15"></script><!-- optional -->
+  <script src="data/sentences.js?v=15"></script><!-- optional -->
+  <script src="data/audio.js?v=15"></script><!-- optional: app works without it -->
   <script>window.AUDIO = window.AUDIO || {};</script>
-  <script src="js/app.js"></script>
+  <script src="js/app.js?v=15"></script>
 </body>
 </html>

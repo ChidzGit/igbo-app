@@ -48,7 +48,7 @@
     let html = "";
     for (let i = 6; i >= 0; i--) {
       const d = addDays(t, -i), [y, m, dd] = d.split("-").map(Number), on = (S.xpByDay[d] || 0) > 0;
-      html += `<div class="mi-week-day${on ? " is-on" : ""}${i === 0 ? " is-today" : ""}"><span class="mi-week-dot">${on ? ICON.flame : ""}</span><span class="text-caption">${names[new Date(y, m - 1, dd).getDay()]}</span></div>`;
+      html += `<div class="mi-week-day${on ? " is-on" : ""}${i === 0 ? " is-today" : ""}"><span class="mi-week-dot">${on ? ICON.check : ""}</span><span class="text-caption">${names[new Date(y, m - 1, dd).getDay()]}</span></div>`;
     }
     return `<div class="mi-week" role="img" aria-label="Active days this week">${html}</div>`;
   }
@@ -583,12 +583,12 @@
       <div class="mi-bank-answer${cls}" id="built" aria-label="Your answer"></div>
       <div class="mi-bank${cls}">${R.state.tiles.map((t, k) => `<button class="mi-tile text-option" data-t="${k}">${esc(t)}</button>`).join("")}</div>`;
   }
-  const mcMarkup = (opts, ig) => `<div class="mi-choices">${opts.map((o, k) => `<button class="mi-choice text-option" data-v="${esc(o)}"><span class="mi-choice-key text-caption" aria-hidden="true">${k + 1}</span><span class="mi-choice-text${ig ? " mi-ig" : ""}">${esc(o)}</span></button>`).join("")}</div>`;
+  const mcMarkup = (opts, ig) => `<div class="mi-choices">${opts.map((o, k) => `<button class="mi-choice text-option" aria-pressed="false" data-v="${esc(o)}"><span class="mi-choice-key text-caption" aria-hidden="true">${k + 1}</span><span class="mi-choice-text${ig ? " mi-ig" : ""}">${esc(o)}</span></button>`).join("")}</div>`;
   function bindMc() {
     const check = document.getElementById("check");
     app.querySelectorAll(".mi-choice").forEach((b) => b.onclick = () => {
       if (R.state.answered) return;
-      app.querySelectorAll(".mi-choice").forEach((x) => x.classList.remove("is-selected"));
+      app.querySelectorAll(".mi-choice").forEach((x) => { x.classList.remove("is-selected"); x.setAttribute("aria-pressed", x === b); });
       b.classList.add("is-selected"); R.state.value = b.dataset.v; check.disabled = false;
     });
     check.onclick = () => submit(R.state.value === R.state.correct, R.state.solution);
@@ -818,14 +818,22 @@
   let R = null; // current run
   function startRun(opts) {
     if (!opts.queue.length) { toast("Finish a lesson first to unlock this!"); return; }
+    if (!history.state?.run) {
+      if (!history.state?.sheet) remember();
+      const { sheet, ...origin } = history.state;
+      history[sheet ? "replaceState" : "pushState"]({ run: true, origin }, "");
+    }
+    document.body.classList.remove("results");
     R = Object.assign({ i: 0, correct: 0, wrong: 0, answered: 0, failed: [], reviewDone: false, carryOk: new Set(), start: Date.now(), firstTry: {}, missed: new Map(), maxPct: 0 }, opts);
     if (R.level) R.carryIn = new Set(((S.levels[R.lessonId] || {}).carry) || []);
     document.body.classList.add("in-lesson");
     renderStep();
   }
-  function quitRun() {
-    if (R && R.i > 0 && !confirm("Quit? Your progress in this lesson will be lost.")) return;
-    R = null; document.body.classList.remove("in-lesson"); go("home");
+  function leaveRun() {
+    if (R && (R.i > 0 || R.state.answered) && !confirm("Quit? Your progress in this lesson will be lost.")) return false;
+    R?.stopMic?.();
+    R = null;
+    return true;
   }
   // Never goes backwards when a mistake is re-queued and the total grows.
   function progressPct() { R.maxPct = Math.max(R.maxPct || 0, Math.round((R.i / R.queue.length) * 100)); return R.maxPct; }
@@ -838,6 +846,8 @@
   const levelName = (key) => (LEVEL_DEFS[key] || {}).name || key;
 
   function renderStep() {
+    R.stopMic?.();
+    R.stopMic = null;
     let ex = R.queue[R.i];
     if (!ex && !R.reviewDone && R.mode !== "daily" && R.mode !== "dialogue" && R.failed.length) {
       // "Let's review what you missed!" then the failed exercises again as PREVIOUS MISTAKE (max 3).
@@ -946,12 +956,14 @@
     }
 
     const pct = progressPct();
+    const lesson = R.level && findLesson(R.lessonId).les;
     app.innerHTML = `<div class="mi-runner">
       <div class="mi-runner-top"><button class="mi-close" id="quit" aria-label="Quit lesson">${ICON.close}</button><div class="mi-pbar" role="progressbar" aria-label="Lesson progress" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct}%"></i></div><span class="mi-count text-caption">${countText()}</span></div>
-      ${R.level ? `<p class="mi-level-pip text-caption mi-muted">Level ${R.levelIdx + 1} of ${R.levelTotal} · ${esc(levelName(R.level))}</p>` : R.pip ? `<p class="mi-level-pip text-caption mi-muted">${esc(R.pip)}</p>` : ""}
+      ${R.level ? `<p class="mi-level-pip text-caption mi-muted">${esc(lesson.title)} <em>/</em> ${esc(levelName(R.level))} · Level ${R.levelIdx + 1} of ${R.levelTotal}</p>` : R.pip ? `<p class="mi-level-pip text-caption mi-muted">${esc(R.pip)}</p>` : ""}
       <div class="mi-runner-body">${body}</div>
       <div class="mi-sheet" id="foot">${foot}</div>
     </div>`;
+    window.scrollTo(0, 0);
     stopAudio();
     bindStep(ex);
     // "Hear it first": auto-play once on new-word cards and speaking prompts.
@@ -962,19 +974,15 @@
   }
 
   function bindStep(ex) {
-    document.getElementById("quit").onclick = quitRun;
+    document.getElementById("quit").onclick = () => backTo();
     const check = document.getElementById("check");
     const next = document.getElementById("next");
     if (next) { next.onclick = () => { R.i++; renderStep(); }; next.focus(); return; }
 
     if (EXT[ex.type]) { EXT[ex.type].bind(ex, { submit }); return; }
     if (isMcType(ex.type)) {
-      app.querySelectorAll(".mi-choice").forEach((b) => b.onclick = () => {
-        if (R.state.answered) return;
-        app.querySelectorAll(".mi-choice").forEach((x) => x.classList.remove("is-selected"));
-        b.classList.add("is-selected"); R.state.value = b.dataset.v; check.disabled = false;
-      });
-      check.onclick = () => submit(R.state.value === R.state.correct, R.state.solution || ex.item[ex.type === "mc-en2ig" ? "ig" : "en"]);
+      R.state.solution ||= ex.item[ex.type === "mc-en2ig" ? "ig" : "en"];
+      bindMc();
       const sm = document.getElementById("showme");
       if (sm) sm.onclick = () => showMe(ex); // NEW WORD hint: reveals the answer, counts as seen, not an error
     }
@@ -1038,6 +1046,12 @@
     const mic = document.getElementById("mic"), status = document.getElementById("mic-status"), out = document.getElementById("speak-result");
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     let rec = null, recog = null, chunks = [], heard = [], recording = false, stream = null, autoFailed = !SR || !S.speakAuto;
+    R.stopMic = () => {
+      recording = false;
+      if (rec) rec.onstop = null;
+      if (stream) stream.getTracks().forEach((t) => t.stop());
+      if (recog) recog.abort();
+    };
     document.getElementById("skip-speak").onclick = () => {
       // Like Duolingo: skip speaking for the rest of this session.
       R.queue = R.queue.filter((q, k) => k <= R.i || q.type !== "speak");
@@ -1051,6 +1065,7 @@
       document.getElementById("sg-no").onclick = () => submit(false, ex.item.ig);
     };
     const finish = () => {
+      if (!mic.isConnected) return;
       recording = false; mic.classList.remove("is-recording"); mic.innerHTML = ICON.mic; mic.setAttribute("aria-label", "Record");
       if (stream) stream.getTracks().forEach((t) => t.stop());
       // Original / You: two SpeakerButtons instead of a native <audio controls> bar.
@@ -1078,11 +1093,13 @@
       chunks = []; heard = []; out.innerHTML = ""; stopAudio();
       try {
         stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        if (!mic.isConnected) return stream.getTracks().forEach((t) => t.stop());
         rec = new MediaRecorder(stream);
         rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
         rec.onstop = () => setTimeout(finish, autoFailed ? 0 : 400);
         rec.start();
       } catch (e) {
+        if (stream) stream.getTracks().forEach((t) => t.stop());
         rec = null;
         status.textContent = "";
         return selfGrade("Microphone isn't available here (check the browser's mic permission). Say it out loud anyway!");
@@ -1229,7 +1246,7 @@
     addXp(xp); markActive(); save(); refreshStats();
     const secs = Math.max(1, Math.round((Date.now() - r.start) / 1000));
     const time = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
-    // Title follows the outcome; the ochre trophy disc is the same for every outcome.
+    // Title follows the outcome.
     if (r.mode === "lesson" && !r.level && acc < 90) title = acc >= 60 ? "Good effort!" : "Keep going!";
     else if (r.level && perfect) title = "Perfect lesson!";
     else if (r.level && acc < 60) title = "Level done — keep going!";
@@ -1239,26 +1256,34 @@
     const les = r.mode === "lesson" ? findLesson(r.lessonId) : null;
     (les ? les.les.items : r.queue.flatMap((q) => q.item ? [q.item] : (q.items || []))).forEach((it) => { if (!seen.has(it._key)) { seen.add(it._key); words.push(it); } });
     const streak = liveStreak(), missed = [...r.missed.values()];
+    const sec = les?.sec || units.get(r.node?.unitId);
+    const context = [placeFor(sec?.id)?.name, les?.les.title || sec?.title].filter(Boolean).map(esc).join(" &nbsp; / &nbsp; ");
+    document.body.classList.add("results");
+    app.className = "";
     app.innerHTML = `<div class="mi-results">
-      <span class="mi-results-mark" aria-hidden="true">${ICON.trophy}</span>
-      <h1 class="text-title">${title}</h1>
-      <p class="text-gloss mi-muted">${esc(cheer)}${extra ? " " + esc(extra) : ""}</p>
-      <div class="mi-stat-tiles">
-        <div class="mi-stat-tile mi-stat-tile--xp"><b class="text-heading">+${xp}</b><span class="text-caption mi-muted">XP</span></div>
-        <div class="mi-stat-tile mi-stat-tile--acc"><b class="text-heading">${acc}%</b><span class="text-caption mi-muted">Accuracy</span></div>
-        <div class="mi-stat-tile"><b class="text-heading">${time}</b><span class="text-caption mi-muted">Time</span></div>
+      <div class="win">
+        <div class="medal"><div>${icon("sun")}</div></div>
+        <span class="s1">${icon("spark")}</span><span class="s2">${icon("spark")}</span><span class="s3">${icon("spark")}</span>
+        ${context ? `<small>${context}</small>` : ""}
+        <h1>${title}</h1>
+        ${levelLine ? `<div class="level">${levelMarks(nextX.les)}${esc(levelLine)}</div>` : ""}
+        <svg viewBox="0 0 210 20" class="flourish" aria-hidden="true"><path d="M1 14c40 0 56-10 72-10s12 12 3 10c-9-3 5-10 20-4m18 0c15-6 29 1 20 4-9 2-13-10 3-10s32 10 72 10"/><path d="m105 5 5 5-5 5-5-5Z" fill="currentColor"/></svg>
       </div>
-      ${levelLine ? `<div class="mi-level-prog" role="img" aria-label="${esc(levelLine)}"><span class="mi-level-dots">${nodeProgress(nextX.les).keys.map((k) => `<i class="${(S.levels[nextX.les.id].r[k]) ? "is-on" : ""}"></i>`).join("")}</span><span class="text-option">${esc(levelLine)}</span></div>` : ""}
-      <p class="mi-stat text-option">${ICON.flame}${streak}-day streak</p>
-      ${weekRow()}
+      <div class="wrap">
+      <div class="statline">
+        <div><strong>+${xp}</strong>XP</div><div><strong>${acc}%</strong>Accuracy</div><div><strong>${time}</strong>Time</div>
+      </div>
+      <p class="streak">${icon("fire")}${streak}-day streak</p>${weekRow()}
       ${unlocked ? `<p class="mi-unlocked text-body"><b>Next lesson unlocked:</b> ${esc(unlocked)}</p>` : ""}
-      ${nextKey ? `<button class="mi-btn mi-btn--block text-button" id="next-level">Next: Level ${nodeProgress(nextX.les).keys.indexOf(nextKey) + 1} · ${esc(levelName(nextKey))}</button>` : ""}
-      <button class="mi-btn ${nextKey ? "mi-btn--secondary " : ""}mi-btn--block text-button" id="done">${nextKey ? "Back to the path" : "Continue"}</button>
+      ${nextKey ? `<button class="gold" id="next-level">Next: Level ${nodeProgress(nextX.les).keys.indexOf(nextKey) + 1} · ${esc(levelName(nextKey))}${icon("go")}</button>` : ""}
+      <button class="${nextKey ? "wide" : "gold"}" id="done">${nextKey ? "Back to the town" : "Continue"}</button>
+      <p class="text-gloss mi-muted">${esc(cheer)}${extra ? " " + esc(extra) : ""}</p>
       ${missed.length ? `<div class="mi-card mi-card--rows"><h2 class="text-heading">Words to review</h2>${missed.map((it) => wordRow(it, it.en)).join("")}<button class="mi-btn mi-btn--secondary mi-btn--block text-button mi-mt-3" id="practise-missed">Practise these</button></div>` : ""}
       ${words.length ? `<div class="mi-card mi-card--rows"><h2 class="text-heading">Words from this ${r.mode === "lesson" ? "lesson" : "round"}</h2>${words.map((it) => wordRow(it, it.en)).join("")}</div>` : ""}
-    </div>`;
+    </div></div>`;
+    window.scrollTo(0, 0);
     const nl = document.getElementById("next-level");
-    if (nl) { nl.onclick = () => startLevel(nextX, nextKey); nl.focus(); } else document.getElementById("done").focus();
+    if (nl) { nl.onclick = () => startLevel(nextX, nextKey); nl.focus({ preventScroll: true }); } else document.getElementById("done").focus({ preventScroll: true });
     document.getElementById("done").onclick = () => go(r.mode === "daily" ? "daily" : "home");
     const pm = document.getElementById("practise-missed");
     if (pm) pm.onclick = () => startRun({ mode: "practice", queue: buildPractice(missed) });
@@ -1423,6 +1448,7 @@
   let sheetEl = null, sheetTrigger = null;
   function closeSheet(noFocus) {
     if (!sheetEl) return;
+    if (!noFocus && sheetTrigger && history.state?.sheet) return backTo();
     sheetEl.remove(); sheetEl = null;
     const t = sheetTrigger; sheetTrigger = null;
     if (!noFocus && t && document.contains(t)) t.focus();
@@ -1453,8 +1479,8 @@
       if (st.locked) meta = `<p class="text-gloss">${esc(st.why)}</p>`;
       else {
         meta = `<p class="text-gloss"><b>${np.complete ? "All " + np.total + " levels complete" : "Level " + Math.min(np.done + 1, np.total) + " of " + np.total + (np.next ? " · " + esc(levelName(np.next)) : "")}</b></p>
-          <div class="mi-level-prog"><span class="mi-level-dots">${np.keys.map((k) => `<i class="${S.levels[n.les.id] && S.levels[n.les.id].r[k] ? "is-on" : ""}"></i>`).join("")}</span><span class="text-caption mi-muted">${n.les.items.length} ${n.les.type === "letters" ? "letters" : "words & phrases"}</span></div>`;
-        btns = `<button class="mi-btn mi-btn--block text-button" id="pop-go">${np.next ? (np.done ? "Continue" : "Start") : "Practise"}</button>`;
+          <div class="mi-level-prog">${levelMarks(n.les)}<span class="text-caption mi-muted">${n.les.items.length} ${n.les.type === "letters" ? "letters" : "words & phrases"}</span></div>`;
+        btns = `<button class="mi-btn mi-btn--block text-button" id="pop-go">${np.next ? (np.done ? "Continue" : "Start") : "Practise"}${icon("go")}</button>`;
         if (np.keys.length > 1 && np.done) btns += `<div class="mi-btnrow mi-mt-2">${np.keys.map((k, i) => (S.levels[n.les.id] && S.levels[n.les.id].r[k]) ? `<button class="mi-btn mi-btn--secondary mi-btn--small text-button" data-lv="${k}" aria-label="Replay level ${i + 1}, ${esc(levelName(k))}">Level ${i + 1}</button>` : "").join("")}</div>`;
         btns += `<button class="mi-link text-button" id="pop-words">See the words</button>`;
       }
@@ -1473,9 +1499,10 @@
     }
     const el = document.createElement("div");
     el.className = "mi-pop";
-    el.innerHTML = `<div class="mi-pop-scrim" data-close></div><div class="mi-pop-card" role="dialog" aria-modal="true" aria-labelledby="pop-t" style="${secVar(sec)}">
+    el.innerHTML = `<div class="mi-pop-scrim" data-close></div><div class="mi-pop-card" role="dialog" aria-modal="true" aria-labelledby="pop-t">
+      <div class="grip"></div>
       <button class="mi-close mi-pop-x" data-close aria-label="Close">${ICON.close}</button>
-      <p class="text-label mi-pop-kind">${esc(kind)}</p><h2 class="text-title" id="pop-t">${esc(title)}</h2>${meta}${btns}${guide}</div>`;
+      <p class="mi-pop-kind">${esc(kind)}</p><h2 class="text-title" id="pop-t">${esc(title)}</h2>${meta}${btns}${guide}</div>`;
     document.body.appendChild(el);
     sheetEl = el; sheetTrigger = trigger || null;
     el.querySelectorAll("[data-close]").forEach((b) => b.onclick = () => closeSheet());
@@ -1485,7 +1512,7 @@
       closeSheet(true);
       if (n.kind === "skill") playSkill(findLesson(n.id)); else startNode(n);
     };
-    if (q("pop-words")) q("pop-words").onclick = () => { closeSheet(true); lessonIntro(findLesson(n.id)); };
+    if (q("pop-words")) q("pop-words").onclick = () => { closeSheet(true); go("lesson-" + n.id); };
     el.querySelectorAll("[data-lv]").forEach((b) => b.onclick = () => { closeSheet(true); startLevel(findLesson(n.id), b.dataset.lv); });
     (q("pop-go") || q("pop-guide")).focus();
   }
@@ -1501,8 +1528,7 @@
   });
 
   /* ───────────── Guidebook (WP E): goal, 5 key phrases, tips; falls back to the unit's own tips and items ───────────── */
-  let keepHomeY = null;
-  function openGuide(unitId) { keepHomeY = window.scrollY; go("guide-" + unitId); }
+  function openGuide(unitId) { go("guide-" + unitId); }
   function guideData(sec) {
     const G = guideFor(sec.id);
     if (G && Array.isArray(G.keyPhrases) && G.keyPhrases.length) return { goal: G.goal || sec.description, phrases: G.keyPhrases.slice(0, 5), tips: Array.isArray(G.tips) ? G.tips : [], built: false };
@@ -1520,7 +1546,7 @@
     const sec = C.sections.find((s) => s.id === unitId && !s.reference);
     if (!sec) { go("home"); return; }
     const g = guideData(sec), exRow = (e) => `<div class="mi-word-row"><div class="mi-word-row-main"><p class="mi-word-row-ig mi-ig text-option">${esc(e.ig)}</p><p class="mi-word-row-en text-caption">${esc(e.en)}</p></div><div class="mi-word-row-side">${speakerBtn({ ig: e.ig }, false)}</div></div>`;
-    app.innerHTML = `<button class="mi-link text-button" id="back">${ICON.back}Back to the path</button>
+    app.innerHTML = `<button class="mi-link text-button" id="back">${ICON.back}Back</button>
       <section style="${secVar(sec)}"><div class="mi-unit-banner mi-unit-banner--guide"><div class="mi-unit-banner-main">
         <p class="text-label mi-unit-kicker">Guidebook · ${esc(sec.title)}</p><h1 class="text-title">${esc(g.goal)}</h1>${sec.igTitle ? `<p class="mi-ig text-gloss">${esc(sec.igTitle)}</p>` : ""}</div></div></section>
       <div class="mi-card mi-card--rows"><h2 class="text-heading">${ICON.star}Key phrases</h2>
@@ -1528,105 +1554,169 @@
         ${g.phrases.some((p) => p.flag) ? `<p class="text-caption mi-muted mi-mt-3">${flagHtml(false)} marks phrases still being checked with a native speaker.</p>` : ""}</div>
       ${g.tips.map((t) => `<div class="mi-card"><h2 class="text-heading">${ICON.book}${esc(t.title)}</h2><p class="text-body">${esc(t.body)}</p>${(t.ex || []).length ? `<div class="mi-card--rows">${t.ex.map(exRow).join("")}</div>` : ""}</div>`).join("")}
       <div class="mi-card mi-card--rows"><details><summary>Words in this unit</summary>${sec.lessons.filter((l) => l.type !== "letters").map((l) => `<h3 class="text-label mi-muted">${esc(l.title)}</h3>${l.items.map((it) => wordRow(it, it.en)).join("")}`).join("")}</details></div>
-      <button class="mi-btn mi-btn--block text-button mi-mt-3" id="back2">Back to the path</button>`;
-    const back = () => go("home");
+      <button class="mi-btn mi-btn--block text-button mi-mt-3" id="back2">Back</button>`;
+    const back = () => backTo("unit-" + unitId);
     document.getElementById("back").onclick = back; document.getElementById("back2").onclick = back;
   }
 
   /* ───────────── screens ───────────── */
-  const icons = { alphabet: "🔤", greetings: "👋", intro: "🙋", numbers: "🔢", family: "👪", food: "🍲", body: "🖐️", colours: "🎨", time: "📅", verbs: "🏃", everyday: "💬" };
-
-  function viewHome() {
-    const xpToday = S.xpByDay[today()] || 0;
-    const dailyDone = S.daily[today()];
-    const hasLearned = learnedItems().length > 0;
-    let html = "";
-    if (S.seenVersion !== C.version) {
-      html += `<div class="mi-card mi-card--notice"><div class="mi-notice-head"><p class="text-heading">Curriculum v${esc(C.version)} <span class="text-caption mi-muted">updated ${esc(C.updated)}</span></p>
-        <button class="mi-link text-button" id="seen">Dismiss</button></div>
-        ${C.changelog && C.changelog.length ? `<ul class="mi-list text-gloss">${C.changelog[0].changes.map((c) => `<li>${esc(c)}</li>`).join("")}</ul>` : ""}</div>`;
+  // Places group units for browsing only. Continue always follows the curriculum.
+  const units = new Map(C.sections.filter((s) => !s.reference).map((s) => [s.id, s]));
+  const stages = (C.stages || []).map((s) => ({ ...s, units: s.units.filter((id) => units.has(id)) }));
+  const ordered = stages.flatMap((s) => s.units);
+  const rest = [...units.keys()].filter((id) => !ordered.includes(id));
+  if (rest.length) stages.push({ title: "More topics", units: rest });
+  const path = ordered.concat(rest).map((id) => units.get(id));
+  const places = window.PLACES || [];
+  const placeFor = (id) => places.find((p) => p.units.includes(id));
+  const complete = (s) => s.lessons.every((l) => S.completed[l.id]);
+  const doneCount = (lessons) => lessons.filter((l) => S.completed[l.id]).length;
+  const icon = (id) => `<svg aria-hidden="true" class="icon"><use href="#town-${id}"/></svg>`;
+  const unitLabel = (id) => {
+    const s = stages.find((s) => s.units.includes(id));
+    return `${s.number ? `Section ${s.number} <em>/</em> ` : ""}Unit ${s.units.indexOf(id) + 1}`;
+  };
+  function nextSkill() {
+    for (const sec of path) {
+      const next = unitNodes(sec).find((n) => n.kind === "skill" && !nodeState(n).locked && nodeProgress(n.les).next);
+      if (next) return findLesson(next.id);
     }
-    const goalPct = Math.min(100, (xpToday / S.goal) * 100);
-    html += `<div class="mi-daily"><span class="mi-daily-mark" aria-hidden="true">${dailyDone ? ICON.check : ICON.test}</span><div class="mi-daily-body">
-      <h2 class="text-heading">${dailyDone ? "Daily test complete" : "Today's test"}</h2>
-      <p class="text-gloss">${dailyDone ? `Score: ${dailyDone.score}/${dailyDone.total}. Come back tomorrow!` : hasLearned ? `${DAILY_LEN} quick questions on words you've learned.` : "Finish your first lesson to unlock it."}</p>
-      <p class="text-caption">Daily goal: ${xpToday}/${S.goal} XP</p>
-      <div class="mi-daily-foot"><div class="mi-pbar mi-pbar--goal" role="progressbar" aria-label="Daily XP goal" aria-valuenow="${Math.round(goalPct)}" aria-valuemin="0" aria-valuemax="100"><i style="width:${goalPct}%"></i></div>
-      ${!dailyDone && hasLearned ? `<button class="mi-btn mi-btn--gold mi-btn--small text-button" id="daily-go">Start</button>` : ""}</div>
-    </div></div>`;
+  }
+  function levelMarks(les) {
+    const np = nodeProgress(les);
+    return `<span class="pips" aria-hidden="true">${np.keys.map((k) => `<i class="${S.levels[les.id]?.r[k] ? "done" : k === np.next ? "current" : ""}"></i>`).join("")}</span>`;
+  }
+  const heading = (name, action, label, symbol) => `<header class="heading">
+    <button id="back" class="square" aria-label="Back">${icon("back")}</button>
+    <h1>${esc(name)}</h1><button class="minor" data-route="${action}">${icon(symbol)}${label}</button></header>`;
 
-    let foundCurrent = false;
-    const NODES = {};
-    const nodeIcon = { dialogue: ICON.chat, practice: ICON.dumbbell, review: ICON.trophy };
-    const renderSec = (sec, si, unitNo) => {
-      const done = sec.lessons.filter((l) => S.completed[l.id]).length, nodes = unitNodes(sec), G = guideFor(sec.id);
-      if (si) html += `<div class="mi-uli" aria-hidden="true"></div>`;
-      html += `<section class="mi-section" style="${secVar(sec)}" aria-label="Unit ${unitNo}: ${esc(sec.title)}"><div class="mi-unit-banner"><div class="mi-unit-banner-main">
-        <p class="text-label mi-unit-kicker"><span aria-hidden="true">${icons[sec.id] || "📘"}</span> Unit ${unitNo} · ${esc(sec.title)}</p>
-        <h2 class="text-heading">${esc((G && G.goal) || sec.description)}</h2><p class="mi-ig text-gloss">${esc(sec.igTitle)}</p>
-        <div class="mi-section-meta"><div class="mi-pbar mi-pbar--section" aria-hidden="true"><i style="width:${(done / sec.lessons.length) * 100}%"></i></div><span class="text-caption">${done}/${sec.lessons.length} lessons</span></div></div>
-        <button class="mi-btn mi-btn--small mi-unit-guide text-button" data-guide="${esc(sec.id)}" aria-label="Guidebook for unit ${unitNo}: ${esc(sec.title)}">${ICON.book}Guidebook</button>
-      </div><div class="mi-path">`;
-      nodes.forEach((n, k) => {
-        NODES[n.id] = n;
-        const st = nodeState(n);
-        let cls = "mi-node--" + n.kind + (st.done ? " is-done" : st.locked ? " is-locked" : "");
-        if (n.kind === "skill" && !st.locked && !st.done && !foundCurrent) { cls += " is-current"; foundCurrent = true; }
-        const label = n.kind === "skill" ? n.les.title : n.kind === "practice" ? "Practice" : n.kind === "review" ? "Unit review" : n.d.title;
-        const typeTxt = { skill: "Lesson", practice: "Practice, optional", review: "Unit review, optional", dialogue: "Story" }[n.kind];
-        let lvTxt = "", ring = "", pill = "", icon;
-        if (n.kind === "skill") {
-          const np = nodeProgress(n.les), seg = 100 / np.total;
-          icon = icons[sec.id] || "📘";
-          if (!st.locked) {
-            lvTxt = `, level ${np.done} of ${np.total}`;
-            ring = `<svg class="mi-ring" viewBox="0 0 44 44" aria-hidden="true">${np.keys.map((kk, m) => `<circle cx="22" cy="22" r="20" pathLength="100" class="${m < np.done ? "is-on" : ""}" stroke-dasharray="${(seg - 4).toFixed(2)} ${(100 - seg + 4).toFixed(2)}" stroke-dashoffset="${(-m * seg - 2).toFixed(2)}"/>`).join("")}</svg>`;
-            if (!np.complete) pill = `<span class="mi-node-lv text-caption">${np.done}/${np.total}</span>`;
-          }
-        } else icon = nodeIcon[n.kind];
-        const state = st.done ? ", done" : st.locked ? ", locked" : cls.includes("current") ? ", up next" : "";
-        html += `<button class="mi-node ${cls}" style="--shift:${[0, -1, 0, 1][k % 4]}" data-node="${esc(n.id)}" aria-haspopup="dialog" aria-label="${esc(typeTxt + ": " + label)}${state}${lvTxt}"${cls.includes("current") ? " aria-current='step'" : ""}>
-          <span class="mi-node-bubble" aria-hidden="true">${ring}${st.locked ? ICON.lock : icon}${pill}</span>
-          <span class="mi-node-label text-caption" aria-hidden="true">${esc(label)}</span></button>`;
-      });
-      html += `</div></section>`;
-    };
-    const stages = Array.isArray(C.stages) ? C.stages : [];
-    const secById = {}; C.sections.forEach((s) => { secById[s.id] = s; });
-    const placed = new Set();
-    let si = 0;
-    stages.forEach((st) => {
-      const secs = (st.units || []).map((id) => secById[id]).filter(Boolean);
-      secs.forEach((s) => placed.add(s.id));
-      if (!secs.length) return;
-      const tot = secs.reduce((n, s) => n + s.lessons.length, 0);
-      const dn = secs.reduce((n, s) => n + s.lessons.filter((l) => S.completed[l.id]).length, 0);
-      html += `<div class="mi-stage"><h2 class="mi-stage-title text-title"><span class="mi-stage-label text-label">Section ${st.number} · ${esc(st.cefr)}</span> ${esc(st.title)}</h2>
-        <p class="text-gloss">${esc(st.focus)}</p><p class="text-caption mi-muted">${dn}/${tot} lessons in this section</p></div>`;
-      secs.forEach((s, k) => renderSec(s, si++, k + 1));
+  function viewHome(choose = false) {
+    const next = nextSkill(), current = next && placeFor(next.sec.id);
+    const selected = choose ? places.find((p) => p.id === history.state?.place) || current || places[0] : current;
+    const number = (n) => String(n).padStart(2, "0");
+    const titleTag = choose ? "h2" : "h1";
+    const name = `<div class="place-title${selected?.name.length > 9 ? " long" : ""}"><small>${choose ? `Place ${number(places.indexOf(selected) + 1)} / ${number(places.length)}` : next ? "Up next" : "Course complete"}</small>
+      <${titleTag}>${esc(selected?.name || (next ? "All units" : "The town"))}</${titleTag}></div>`;
+    // Tab across each row of landmarks from left to right.
+    const pins = [...places].sort((a, b) => a.y - b.y || a.x - b.x).map((p) => {
+      const active = p === selected;
+      const awake = p.units.some((id) => units.get(id)?.lessons.some((l) => S.completed[l.id] || nodeProgress(l).done));
+      return `<button class="pin${active ? " active" : ""}${awake ? " awake" : ""}" style="--x:${p.x}%;--y:${p.y}%"
+        data-pin="${p.id}" aria-pressed="${active}" aria-label="${esc(p.name)}, ${p.units.length} units${awake ? ", started" : ""}">
+        <span class="gem">${icon(p.id)}</span><span class="tag">${p.id === "home" ? "Compound" : esc(p.name)}</span></button>`;
+    }).join("");
+    const daily = S.daily[today()], xp = S.xpByDay[today()] || 0, available = !choose && learnedItems().length > 0;
+    let panel;
+    if (choose) {
+      const secs = selected.units.map((id) => units.get(id)).filter(Boolean);
+      panel = `<div class="chooser"><button class="square" data-turn="-1" aria-label="Previous place">${icon("back")}</button>${name}
+        <button class="square" data-turn="1" aria-label="Next place">${icon("right")}</button></div>
+        <div class="preview" aria-live="polite"><span class="sr-only">${esc(selected.name)}</span>
+        <div class="preview-meta">${secs.length} units <span>·</span> ${secs.filter(complete).length} complete</div>
+        <p>${secs.slice(0, 2).map((s) => esc(s.title)).join(" &nbsp;•&nbsp; ")} ${secs.length > 2 ? `<span class="morecount">+ ${secs.length - 2} more</span>` : ""}</p></div>
+        <button class="gold" data-route="place-${selected.id}">Enter place${icon("go")}</button>`;
+    } else {
+      const np = next && nodeProgress(next.les);
+      panel = `<div class="mission">${next ? `<div class="missionline"><small>${unitLabel(next.sec.id)}</small>
+        <button class="unitlink" data-route="unit-${next.sec.id}">${esc(next.sec.title)}${icon("right")}</button></div>
+        <h2>${esc(next.les.title)}</h2><div class="level">${levelMarks(next.les)} Level ${np.keys.indexOf(np.next) + 1} of ${np.total} <span>·</span> ${esc(levelName(np.next))}</div>
+        <button class="gold" id="continue">Continue${icon("go")}</button>` :
+        `<h2>All lessons complete</h2><button class="gold" data-route="units">Practise a lesson${icon("go")}</button>`}</div>
+        <div class="shortcuts">
+          <button class="shortcut" id="daily-go">${icon("daily")}<span>Daily test<small>${daily ? `Done · ${daily.score}/${daily.total}` : available ? `${DAILY_LEN} questions` : "Finish a lesson"}</small></span>${icon("right")}</button>
+          <button class="shortcut" data-route="units">${icon("list")}<span>All units<small>${doneCount(path.flatMap((s) => s.lessons))} lessons done</small></span>${icon("right")}</button>
+        </div>
+        <div class="goal-line">Daily goal <progress aria-label="Daily XP goal" max="${S.goal}" value="${xp}"></progress>${xp}/${S.goal} XP</div>`;
+    }
+    app.innerHTML = `${choose ? "" : '<button class="skip" data-route="units">Skip to all units</button>'}
+      <div class="world${choose ? " choosing" : ""}">
+        ${choose ? heading("Choose a place", "units", "List", "list") : ""}
+        <div class="land"><div class="mapbox${choose ? " picking" : ""}">
+          <div class="mapart" style="--origin:${selected?.x || 50}% ${selected?.y || 50}%">
+          <img src="img/town.webp" alt="Town at dusk. A masquerade performs beside the town hall with two drummers." draggable="false">${pins}</div></div>
+          ${choose ? "" : `<div class="overlay">${name}<button class="minor glass" data-route="choose">${icon("compass")}Choose place</button></div>`}</div>
+        <section class="console">${panel}</section>
+      </div>`;
+    if (!choose) {
+      if (next) document.getElementById("continue").onclick = () => playSkill(next);
+      document.getElementById("daily-go").onclick = !daily && available ? startDaily : () => go("daily");
+      if (S.seenVersion !== C.version) {
+        app.insertAdjacentHTML("beforeend", `<details class="mi-card update"><summary>Curriculum v${esc(C.version)} · updated ${esc(C.updated)}</summary>
+          <ul class="mi-list text-gloss">${(C.changelog?.[0]?.changes || []).map((c) => `<li>${esc(c)}</li>`).join("")}</ul>
+          <button class="mi-link text-button" id="seen">Dismiss</button></details>`);
+        document.getElementById("seen").onclick = () => { S.seenVersion = C.version; save(); app.querySelector(".update").remove(); };
+      }
+    } else document.getElementById("back").onclick = () => backTo("home");
+
+    app.querySelectorAll("[data-pin], [data-turn]").forEach((b) => b.onclick = () => {
+      const id = b.dataset.pin || places[(places.indexOf(selected) + +b.dataset.turn + places.length) % places.length].id;
+      if (!choose) return go("choose", { place: id });
+      if (id === selected.id) return go("place-" + id);
+      history.replaceState({ ...history.state, place: id }, "");
+      app.className = "";
+      viewHome(true);
+      app.querySelector(b.dataset.pin ? ".pin.active" : `[data-turn="${b.dataset.turn}"]`).focus({ preventScroll: true });
     });
-    const rest = C.sections.filter((s) => !placed.has(s.id) && !s.reference);
-    if (rest.length) {
-      if (stages.length) html += `<div class="mi-stage"><h2 class="mi-stage-title text-title">More topics</h2></div>`;
-      rest.forEach((s, k) => renderSec(s, si++, k + 1));
-    }
-    const empty = stages.filter((st) => !(st.units || []).some((id) => secById[id]));
-    if (empty.length) {
-      const n = empty[0];
-      html += `<div class="mi-card mi-stage-next"><h2 class="text-heading"><span class="text-label">Coming next</span> Section ${n.number} · ${esc(n.cefr)} — ${esc(n.title)}</h2>
-        <p class="text-gloss">${esc(n.focus)} New units arrive with the morning updates.</p>${empty.length > 1 ? (() => { const r = empty.slice(1), a = r[0], z = r[r.length - 1]; return `<p class="text-caption">Then ${r.length > 1 ? `Sections ${a.number}–${z.number}` : `Section ${a.number}`} (${esc(a.cefr === z.cefr ? a.cefr : a.cefr + "–" + z.cefr)})</p>`; })() : ""}</div>`;
-    }
-    html += `<p class="text-caption mi-muted mi-center mi-mt-8">Tip: every section's first lesson is open — jump into any topic you like.</p>`;
-    app.innerHTML = html;
+  }
 
-    const seen = document.getElementById("seen");
-    if (seen) seen.onclick = () => { S.seenVersion = C.version; save(); viewHome(); };
-    const dg = document.getElementById("daily-go");
-    if (dg) dg.onclick = startDaily;
-    app.querySelectorAll(".mi-node").forEach((b) => b.onclick = () => openSheet(NODES[b.dataset.node], b));
+  function viewUnits(place, target) {
+    const next = nextSkill(), nodes = new Map();
+    const expanded = target || (place && !place.units.includes(next?.sec.id) ? place.units[0] : next?.sec.id);
+    function row(id) {
+      const sec = units.get(id);
+      if (!sec) return "";
+      const dest = placeFor(id), count = doneCount(sec.lessons);
+      const list = unitNodes(sec).map((n) => {
+        nodes.set(n.id, n);
+        const { done, locked } = nodeState(n), current = n.id === next?.les.id;
+        const label = n.les ? n.les.title : n.d ? n.d.title : n.kind === "review" ? "Unit review" : "Practice";
+        const symbol = locked ? icon("lock") : done ? icon("check") :
+          n.les ? icon("star") : n.d ? ICON.chat : n.kind === "review" ? ICON.trophy : ICON.dumbbell;
+        const np = n.les && nodeProgress(n.les);
+        const type = n.les ? "Lesson" : n.d ? "Story" : "Optional";
+        return `<button class="node ${n.kind} ${locked ? "locked" : done ? "done" : "ready"}" data-node="${esc(n.id)}"
+          aria-haspopup="dialog"${current ? ' aria-current="step"' : ""}>
+          <span class="node-icon" aria-hidden="true">${symbol}</span>
+          <span><span class="sr-only">${type}${locked ? ", locked" : done ? ", done" : ""} </span>${n.d ? '<small aria-hidden="true">Story</small>' : ""}${esc(label)}</span>
+          ${np && !locked && !done ? `<span class="count">${np.done}/${np.total}<span class="sr-only"> levels complete</span></span>` : ""}${icon("right")}</button>`;
+      }).join("");
+      return `<details class="unit" id="unit-${id}" style="${secVar(sec)}"${id === expanded ? " open" : ""}>
+        <summary><span><small>${unitLabel(id)}${!place && dest ? " · " + esc(dest.name) : ""}</small>${esc(sec.title)}</span>
+          ${complete(sec) ? icon("check") + '<span class="sr-only">Completed</span>' : ""}${icon("right")}</summary>
+        <div class="unitbody">
+          <div class="unit-meta"><span class="mi-ig" lang="ig">${esc(sec.igTitle)}</span> ${count}/${sec.lessons.length} lessons</div>
+          <div class="goal"><p>${esc(guideFor(id)?.goal || sec.description)}</p><button class="guide" data-guide="${id}" aria-label="Guidebook for ${esc(sec.title)}">${icon("book")}Guidebook</button></div>
+          ${list}</div></details>`;
+    }
+    const course = (s) => {
+      const lessons = s.units.flatMap((id) => units.get(id).lessons);
+      return `<details class="course" id="section-${s.number || "more"}"${s.units.includes(expanded) ? " open" : ""}>
+        <summary><span>${s.number ? `<small>Section ${s.number} / ${esc(s.cefr)}</small>` : ""}${esc(s.title)}</span>${icon("right")}</summary>
+        <p>${esc(s.focus)} ${lessons.length ? `${doneCount(lessons)}/${lessons.length} lessons` : "Coming next"}</p>${s.units.map(row).join("")}</details>`;
+    };
+    const hall = place?.id === "hall";
+    app.innerHTML = place ? `${heading(place.name, "units", "All units", "list")}
+      <div class="crop${hall ? " hall" : ""}" style="--cx:${place.x}%;--cy:${place.y}%">
+        <span>${place.units.length} units</span>${hall ? '<button class="hall-link" data-route="unit-igboland" aria-label="Masquerade with two drummers. Open the Igboland unit">Masquerade · ' + esc(units.get("igboland")?.title) + icon("right") + '</button>' : ""}</div>
+      <div class="stack">${place.units.map(row).join("")}</div>` :
+      `${heading("All units", "home", "Town", "map")}<div class="stack">${stages.map(course).join("")}
+      <p class="text-caption mi-muted mi-center">Every unit’s first lesson is open. Jump into any topic you like.</p></div>`;
+    document.getElementById("back").onclick = () => backTo(place ? "choose" : "home", { place: place?.id });
     app.querySelectorAll("[data-guide]").forEach((b) => b.onclick = () => openGuide(b.dataset.guide));
-    const cur = app.querySelector(".mi-node.is-current");
-    if (cur && window.scrollY === 0 && Object.keys(S.completed).length) cur.scrollIntoView({ block: "center" });
+    app.querySelectorAll("[data-node]").forEach((b) => b.onclick = () => {
+      remember();
+      history.pushState({ ...history.state, sheet: b.dataset.node }, "");
+      openSheet(nodes.get(b.dataset.node), b);
+    });
+    const sheet = history.state?.sheet;
+    if (sheet && nodes.has(sheet)) {
+      const trigger = [...app.querySelectorAll("[data-node]")].find((b) => b.dataset.node === sheet);
+      openSheet(nodes.get(sheet), trigger);
+    } else if (target) {
+      const summary = document.getElementById("unit-" + target).querySelector("summary");
+      summary.focus({ preventScroll: true });
+      summary.scrollIntoView({ block: "start" });
+    }
   }
 
   function lessonIntro(x) {
@@ -1641,7 +1731,7 @@
       <button class="mi-btn mi-btn--block text-button" id="start">${np.next ? (np.done ? "Continue" : "Start lesson") : "Practise"}</button>
       ${np.keys.length > 1 ? `<div class="mi-btnrow mi-mt-3">${np.keys.map((k, n) => `<button class="mi-btn mi-btn--secondary mi-btn--small text-button" data-lv="${k}"${np.next && n > np.keys.indexOf(np.next) ? " disabled" : ""}>Level ${n + 1}</button>`).join("")}</div>` : ""}</div>
       <div class="mi-card mi-card--rows"><h2 class="text-heading">In this lesson</h2>${les.items.map((it) => wordRow(it, it.en)).join("")}</div>`;
-    document.getElementById("back").onclick = () => go("home");
+    document.getElementById("back").onclick = () => backTo("unit-" + sec.id);
     document.getElementById("start").onclick = () => playSkill(x);
     app.querySelectorAll("[data-lv]").forEach((b) => b.onclick = () => startLevel(x, b.dataset.lv));
   }
@@ -1837,31 +1927,111 @@
   /* ───────────── router ───────────── */
   const views = { home: viewHome, daily: viewDaily, words: viewWords, letters: viewLetters, more: viewMore };
   let curView = null;
-  function go(name) {
+  // Keep scroll and open panels with the browser entry, separate from saved progress.
+  function remember() {
+    const open = [...app.querySelectorAll("details[id][open]")].map((el) => el.id);
+    history.replaceState({ ...history.state, open, y: window.scrollY }, "");
+  }
+  function go(name, state = {}) {
     if (R) return;
+    const temporary = history.state?.sheet || history.state?.run;
+    if (!temporary) remember();
+    if (temporary || curView === name) history.replaceState({ ...state, from: history.state?.sheet ? curView : history.state?.from }, "", "#" + name);
+    else history.pushState({ ...state, from: curView }, "", "#" + name);
+    renderRoute();
+  }
+  // A second tap can reach either the old button or its replacement after popstate.
+  let backPending = false, lastBack = -Infinity;
+  function backTo(fallback, state) {
+    if (backPending || performance.now() - lastBack < 220) return;
+    if (R && !leaveRun()) return;
+    lastBack = performance.now();
+    if (!fallback || history.state?.from) {
+      backPending = true;
+      return history.back();
+    }
+    // A deep link has no parent in this tab. Back must not create a loop.
+    history.replaceState(state || null, "", "#" + fallback);
+    renderRoute();
+  }
+  let restoreOrigin = null;
+  function renderRoute() {
+    // On reload or Forward, collapse [parent, origin, expired run] to [parent, origin].
+    if (history.state?.run) {
+      const origin = history.state.origin;
+      if (!origin?.from) return history.back(); // direct link, no in-app parent
+      restoreOrigin = { origin, url: location.href };
+      return history.go(-2);
+    }
+    const state = history.state || {}, name = location.hash.slice(1) || "home";
+    const place = places.find((p) => "place-" + p.id === name);
+    const unit = name.startsWith("unit-") && units.get(name.slice(5));
+    const guide = name.startsWith("guide-") && units.get(name.slice(6));
+    const intro = name.startsWith("lesson-") && findLesson(name.slice(7));
+    const choose = name === "choose" && places.length > 0;
+    const tab = Object.hasOwn(views, name) ? name : "home";
     closeSheet(true);
-    curView = name;
-    if (location.hash.slice(1) !== name) location.hash = name;
-    const nav = /^guide-/.test(name) ? "home" : name;
-    document.querySelectorAll(".mi-tab").forEach((b) => { if (b.dataset.nav === nav) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
-    const y = name === "home" ? keepHomeY : null;
-    keepHomeY = null;
+    stopAudio();
+    document.body.classList.remove("in-lesson", "results");
+    document.querySelectorAll(".tab").forEach((b) => {
+      if (b.dataset.nav === tab) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+    });
+    app.className = choose ? "select-in" : place || unit ? "enter-in" : "";
     window.scrollTo(0, 0);
-    const g = /^guide-(.+)$/.exec(name);
-    if (g) viewGuide(g[1]); else (views[name] || viewHome)();
-    if (y !== null) window.scrollTo(0, y); // coming back from a Guidebook: same place on the path
+    if (place || unit) viewUnits(place || placeFor(unit.id), unit?.id);
+    else if (name === "units") viewUnits();
+    else if (choose) viewHome(true);
+    else if (guide) viewGuide(guide.id);
+    else if (intro && !intro.sec.reference && lessonUnlocked(intro.sec, intro.li)) lessonIntro(intro);
+    else views[tab]();
+    if (state.open) {
+      app.querySelectorAll("details[id]").forEach((d) => { d.open = state.open.includes(d.id); });
+      window.scrollTo(0, state.y);
+    }
+    if (curView && !unit && !sheetEl) app.focus({ preventScroll: true });
+    curView = name;
     refreshStats();
   }
-  window.addEventListener("hashchange", () => { const h = location.hash.slice(1); if (!R && h && h !== curView) go(h); });
-  document.querySelectorAll("[data-nav]").forEach((b) => b.onclick = () => go(b.dataset.nav));
+  history.scrollRestoration = "manual";
+  // Cancel a new hash before it enters history when the browser supports this.
+  window.navigation?.addEventListener("navigate", (e) => {
+    if (R && e.hashChange && e.navigationType === "push" && e.cancelable && !leaveRun()) e.preventDefault();
+  });
+  window.addEventListener("popstate", () => {
+    backPending = false;
+    if (restoreOrigin) {
+      history.pushState(restoreOrigin.origin, "", restoreOrigin.url);
+      restoreOrigin = null;
+    }
+    if (R && history.state?.run) return; // restoring the run after a cancelled navigation
+    if (R && !leaveRun()) {
+      if ((location.hash.slice(1) || "home") === curView) history.forward();
+      else history.back();
+      return;
+    }
+    if (sheetTrigger && !history.state?.sheet && curView === location.hash.slice(1)) return closeSheet();
+    renderRoute();
+  });
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-nav], [data-route]");
+    if (b) go(b.dataset.nav || b.dataset.route);
+  });
+  document.addEventListener("keydown", (e) => {
+    if (R || sheetEl || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (curView === "choose" && ["ArrowLeft", "ArrowRight"].includes(e.key)) {
+      e.preventDefault();
+      app.querySelector(`[data-turn="${e.key === "ArrowLeft" ? -1 : 1}"]`)?.click();
+    }
+    if (e.key === "Escape") document.getElementById("back")?.click();
+  });
   document.addEventListener("keydown", (e) => {
     if (!R) return;
-    if (e.key === "Escape") return quitRun();
+    if (e.key === "Escape") return backTo();
     const tag = (e.target.tagName || "").toLowerCase();
     if (tag === "textarea" || tag === "input") return;
     if (/^[1-4]$/.test(e.key)) { const b = app.querySelectorAll(".mi-choices .mi-choice")[+e.key - 1]; if (b && !R.queue[R.i].type.startsWith("match")) b.click(); }
     if (e.key === "Enter") { const b = document.getElementById("cont") || document.getElementById("next") || document.getElementById("dnext") || document.getElementById("check"); if (b && !b.disabled && e.target !== b) { e.preventDefault(); b.click(); } }
   });
-  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { okState, typedGrade, grade, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx, dlgTf, plain, enOverlap, numVal });
-  go((location.hash || "#home").slice(1));
+  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { nextSkill, okState, typedGrade, grade, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx, dlgTf, plain, enOverlap, numVal });
+  renderRoute();
 })();

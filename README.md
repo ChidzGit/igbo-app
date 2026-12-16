@@ -14,11 +14,12 @@ Progress is saved in your browser. Use **More → Export progress** to back it u
 
 ## What's inside
 
-- **Learn**: 11 sections (Alphabet, Greetings, Introductions, Numbers, Family, Food, Body, Colours, Time & Days, Action Words, Everyday Phrases), each a path of short lessons. The first lesson of every section is open; the rest unlock in order.
+- **Learn** opens on a town at dusk. Continue starts the first unfinished, unlocked level in course order. Choose place opens one of seven destinations. Every unit’s first lesson is open, and the rest unlock in order within that unit.
+- **All units** lists the same lessons by section, including upcoming sections and any new topics without a place. Expand a unit to open a lesson, story, practice, review or Guidebook. Letters stays separate.
 - **Exercises**: new-word cards, multiple choice both ways, tap-the-pairs, type it in Igbo (with ị ọ ụ ṅ buttons), build-the-sentence, and **speaking** 🎤. Mistakes come back at the end of the lesson.
 - **Speaking**: record yourself saying the phrase and play it back. If your browser can recognise Igbo speech it scores you automatically; otherwise compare with the native speaker (🔊, played in the app) and grade yourself. Turn it off under More → Speaking, or tap "Can't speak now". Use Chrome or Edge and allow the microphone.
 - **Daily test**: 10 questions from words you've learned, chosen by spaced repetition (weak and due words first). One score per day, with a history chart.
-- **Streak, XP and daily goal**, like Duolingo.
+- **Streak and XP** appear at the top of Learn. The daily goal sits below the test shortcut. Change the goal in More.
 - **Letters tab**: the alphabet lives in its own tab (vowels, consonants, double letters). Tap a letter to hear it, or practise each group. It is not part of the Learn path, so Section 1 starts with Greetings.
 - **Native-speaker audio** 🔊: many words play a real recording right in the app (from [Lingua Libre](https://lingualibre.org) on Wikimedia Commons and the [Nkọwa okwu / IgboAPI dataset](https://huggingface.co/datasets/nkowaokwu/ibo-dict), CC BY 4.0). New words and speaking exercises play it automatically (turn off under More → Sound). Words without a clip link to Nkọwa okwu instead. Played clips are kept for offline use. Family recordings can be dropped into `audio/parent/` (see the README there). Credits: More → Audio credits.
 - **Words**: every word, with a strength meter, search, and a 🔊 button.
@@ -28,6 +29,7 @@ Progress is saved in your browser. Use **More → Export progress** to back it u
 
 | File | Purpose |
 |---|---|
+| `data/places.js`, `img/town.webp` | Seven destinations, their map coordinates, unit IDs and the offline town image. Keep each path unit in exactly one place and run `node tools/selftest.js` to check coverage. |
 | `data/curriculum.js` | **All lesson content.** The morning routine edits this. |
 | `QUESTIONS-FOR-PARENT.md` | Uncertain words: fill in the answers with your parent. |
 | `RESOURCES.md` | Free sources found + daily research log. |
@@ -54,7 +56,9 @@ Each run is a **separate, fresh session**. It doesn't add to this chat's context
 
 ## App fixes (13 Nov 2026)
 
-Answer checking now accepts every item with the same English meaning, lessons are capped at about 15 exercises, word banks only for 3–8 word sentences (lower-case tiles), the results screen lists "Words to review" with a "Practise these" mini-lesson, and the Letters practise quiz is audio-first. Service worker cache is `v8`.
+Answer checking now accepts every item with the same English meaning, lessons are capped at about 15 exercises, word banks only for 3–8 word sentences (lower-case tiles), the results screen lists "Words to review" with a "Practise these" mini-lesson, and the Letters practise quiz is audio-first.
 
 ## Path, Guidebook and story nodes
-Each unit shows a banner with a Guidebook button (`#guide-<unit>`; data in `data/guides.js`, optional) and a path of lessons, an optional story (`data/dialogues.js`, optional), optional Practice nodes and an optional Unit Review. Only lessons unlock the next lesson. Details: `docs/STRUCTURE-SPEC.md` ("Implemented (D, E, G, H, I)").
+Open `#choose` to browse the map, `#units` for the full list, or a specific destination such as `#place-hall`. The Town hall header links to the existing Igboland unit. The map uses gold for the current selection and mint for places where you have started learning.
+
+Each expanded unit has a Guidebook (`#guide-<unit>`, with optional content in `data/guides.js`), lesson levels and optional activities. Stories use `data/dialogues.js`. Practice and Unit Review never gate the next lesson. Open a lesson to preview words, start the next level or replay a completed one. See `docs/STRUCTURE-SPEC.md` for details.
