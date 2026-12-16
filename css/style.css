@@ -78,6 +78,7 @@
   --edge: #78849d;
   --ink: #1f2240;
   --ink-muted: #4a546b;
+  --separator: var(--ink-muted);
   --primary: #157a43;
   --primary-edge: #0c5530;
   --primary-soft: #e3f3e8;
@@ -116,6 +117,7 @@
     --edge: #686e8a;
     --ink: #f9f9ff;
     --ink-muted: #acbddc;
+    --separator: #808eab;
     --primary: #5cc98a;
     --primary-edge: #2f8a57;
     --primary-soft: #15301f;
@@ -154,6 +156,7 @@
   --edge: #686e8a;
   --ink: #f9f9ff;
   --ink-muted: #acbddc;
+  --separator: #808eab;
   --primary: #5cc98a;
   --primary-edge: #2f8a57;
   --primary-soft: #15301f;
@@ -601,7 +604,7 @@ main:focus { outline: 0; }
 [hidden],.defs { display: none!important; }
 .icon { width: 23px; height: 23px; flex: none; stroke: currentColor; stroke-width: 1.9; fill: none; stroke-linecap: round; stroke-linejoin: round; }
 small,.mi-pop-kind,.mi-level-pip { font:700 12px/1.35 var(--mono); letter-spacing: 1.55px; text-transform: uppercase; color: var(--ochre-ink); }
-em { font-style: normal; margin:0 3px; color: #808eab; }
+em { font-style: normal; margin:0 3px; color: var(--separator); }
 h1,h2 { margin: 0; font-family: var(--display); letter-spacing: -.85px; line-height: 1.17; }
 h1 { font-size: 26px; }
 h2 { font-size: 25px; }
@@ -647,7 +650,7 @@ main { flex: 1; min-width: 0; }
 .picking .pin:focus-visible { outline-offset: 7px; }
 .overlay { position: absolute; z-index: 3; bottom: 4px; left: var(--pad); right: var(--pad); justify-content: space-between; align-items: flex-end; pointer-events: none; }
 .place-title { flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0; }
-.place-title h1,.win h1 { font-size: 40px; font-style: italic; letter-spacing: -1.5px; line-height: 1.08; }
+.place-title :is(h1,h2),.win h1 { font-size: 40px; font-style: italic; letter-spacing: -1.5px; line-height: 1.08; }
 .overlay .place-title { text-shadow:0 2px 6px #070c1c; }
 .overlay small,.win small { display: flex; align-items: center; gap: 8px; }
 .overlay small:before,.win small:before { content: ""; width: 24px; height: 9px; background:repeating-linear-gradient(115deg,currentColor 0 4px,transparent 4px 7px); transform: skew(-4deg); }
@@ -698,6 +701,7 @@ main { flex: 1; min-width: 0; }
 @keyframes snap { from { scale: .8; opacity: .6; }
 }
 .select-in .console,.enter-in .stack { animation:reveal .19s ease-out; }
+main.enter-in { overflow-x: clip; }
 .select-in .mapart,.enter-in .crop { animation:zoom .27s ease-out; }
 .pin.active .gem,.chooser .place-title { animation:snap .18s ease-out; }
 .choosing .preview { animation:slide .18s ease-out; }
@@ -779,7 +783,7 @@ summary small { display: block; color: var(--ink-muted); font-size: 11px; letter
 .mission h2 { font-size: 32px; }
 .mission .gold { margin-top: 30px; }
  .shortcuts { margin-top: 18px; }
-.chooser .place-title h1 { font-size: 32px; }
+.chooser .place-title h2 { font-size: 32px; }
 .preview { margin:25px auto 30px; }
 .tag { font-size: 14px; }
  .tab { flex-direction: row; gap: 10px; font-size: 15px; }
@@ -798,7 +802,7 @@ summary small { display: block; color: var(--ink-muted); font-size: 11px; letter
 }
 @media(max-width:600px) {
  .choosing { --h:clamp(312px,calc(100svh - var(--bar) - 320px),min(106vw,560px)); }
- .chooser .place-title h1 { font-size: clamp(23px,6.6vw,32px); }
+ .chooser .place-title h2 { font-size: clamp(23px,6.6vw,32px); }
 }
 @media(max-height:720px) and (max-width:600px) {
  .world { --h:clamp(300px,calc(100svh - 396px),100vw); }
@@ -808,7 +812,6 @@ summary small { display: block; color: var(--ink-muted); font-size: 11px; letter
 .status { min-height: 52px; }
 .mission .gold { margin-top: 10px; }
  .overlay .place-title h1 { font-size: 30px; }
-.overlay { bottom: 0; }
 .preview { min-height: 65px; }
 }
 
@@ -894,3 +897,55 @@ body:has(.mi-pop) { overflow: hidden; }
 }
 @media (min-width: 601px) { .mi-pop { align-items: center; } .mi-pop-card { border-radius: 10px; } }
 @media (min-width: 960px) { #shell:has(.world) .status { min-height: 76px; padding: 0 26px; } }
+
+/* Separate the two northern markers from the row below on compact maps. */
+@media (max-width: 359px), (orientation: landscape) and (max-height: 540px) {
+  .picking :is([data-pin="school"], [data-pin="field"]) { margin-top: -10px; }
+}
+
+@media (orientation: landscape) and (max-height: 540px) {
+  :root { --bar: 48px; --bar-top: 44px; --pad: 12px; }
+  #shell:has(.world), #shell:has(.world) #tabs { max-width: 900px; }
+  .status, .heading { min-height: 46px; }
+  .tab { flex-direction: row; }
+  .world {
+    --h: min(46vw, max(222px, calc(100svh - 96px - env(safe-area-inset-bottom))));
+    display: grid;
+    grid-template-columns: var(--h) minmax(0, 1fr);
+    align-items: start;
+    min-height: 0;
+  }
+  .world.choosing { --h: clamp(320px, calc(100svh - 96px), 50vw); }
+  .world .heading { grid-column: 1 / -1; }
+  .world .land { min-height: 0; }
+  .world .mapbox:not(.picking) .mapart { top: 0; translate: -50% -7%; }
+  .mapbox:not(.picking) { background: #101528; }
+  .world .overlay { inset: auto 8px 4px; }
+  .world .overlay .place-title h1 { font-size: 20px; letter-spacing: -.5px; }
+  .glass { padding-inline: 8px; }
+  .glass .icon { display: none; }
+  .world .console { padding-block: 4px; }
+  .mission { padding: 0 12px 10px; }
+  .mission h2 { font-size: 21px; }
+  .mission .gold, .shortcuts { margin-top: 6px; }
+  .shortcut { min-height: 48px; gap: 5px; padding-block: 4px; }
+  .shortcut .icon:last-child { display: none; }
+  .goal-line { margin-top: 2px; }
+
+  .mi-level-pip { padding-top: 0; }
+  .mi-runner-body:has(> .mi-prompt-word + .mi-choices) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto auto 1fr;
+    column-gap: 12px;
+    padding-block: 6px;
+  }
+  .mi-runner-body > .mi-prompt-word + .mi-choices { grid-area: 1 / 2 / -1; align-content: center; gap: 6px; }
+  .mi-prompt { font-size: 20px; margin-block: 6px; }
+  .mi-prompt-word { margin: 4px 0; align-self: start; }
+  .mi-prompt-word .text-word { font-size: 28px; }
+  .mi-choice[data-v] { min-height: 44px; padding: 6px 10px; }
+  .mi-sheet { position: static; padding: 6px var(--pad) calc(6px + env(safe-area-inset-bottom)); }
+  .mi-sheet:has(#check + button) { display: flex; gap: 12px; }
+  .mi-sheet #check + button { margin-top: 0 !important; }
+}
