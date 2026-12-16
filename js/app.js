@@ -2174,13 +2174,18 @@
     }
     if (e.key === "Escape") document.getElementById("back")?.click();
   });
+  let clicked = null;
+  document.addEventListener("pointerdown", (e) => { clicked = e.target.closest?.("button, a[href]"); });
   document.addEventListener("keydown", (e) => {
     if (!R) return;
     if (e.key === "Escape") return backTo();
     const tag = (e.target.tagName || "").toLowerCase();
     if (tag === "textarea" || tag === "input") return;
     if (/^[1-4]$/.test(e.key)) { const b = app.querySelectorAll(".mi-choices .mi-choice")[+e.key - 1]; if (b && !R.queue[R.i].type.startsWith("match")) b.click(); }
-    if (e.key === "Enter" && !e.target.closest?.("button, a[href]")) { const b = document.getElementById("cont") || document.getElementById("next") || document.getElementById("dnext") || document.getElementById("check"); if (b && !b.disabled) { e.preventDefault(); b.click(); } }
+    if (e.key === "Tab") clicked = null;
+    // A button reached by keyboard keeps its own Enter. On the one just clicked, Enter still checks the answer.
+    const btn = e.target.closest?.("button, a[href]");
+    if (e.key === "Enter" && (!btn || btn === clicked)) { const b = document.getElementById("cont") || document.getElementById("next") || document.getElementById("dnext") || document.getElementById("check"); if (b && !b.disabled) { e.preventDefault(); b.click(); } }
   });
   function onExternalSync() {
     refreshStats();
