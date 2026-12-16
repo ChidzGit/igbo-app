@@ -818,10 +818,10 @@
   let R = null; // current run
   function startRun(opts) {
     if (!opts.queue.length) { toast("Finish a lesson first to unlock this!"); return; }
-    if (history.state?.sheet || history.state?.run) history.replaceState({ run: true }, "");
-    else {
-      remember();
-      history.pushState({ run: true }, "");
+    if (!history.state?.run) {
+      if (!history.state?.sheet) remember();
+      const { sheet, ...origin } = history.state;
+      history[sheet ? "replaceState" : "pushState"]({ run: true, origin }, "");
     }
     document.body.classList.remove("results");
     R = Object.assign({ i: 0, correct: 0, wrong: 0, answered: 0, failed: [], reviewDone: false, carryOk: new Set(), start: Date.now(), firstTry: {}, missed: new Map(), maxPct: 0 }, opts);
@@ -834,9 +834,6 @@
     R?.stopMic?.();
     R = null;
     return true;
-  }
-  function quitRun() {
-    if (leaveRun()) history.back();
   }
   // Never goes backwards when a mistake is re-queued and the total grows.
   function progressPct() { R.maxPct = Math.max(R.maxPct || 0, Math.round((R.i / R.queue.length) * 100)); return R.maxPct; }
@@ -977,7 +974,7 @@
   }
 
   function bindStep(ex) {
-    document.getElementById("quit").onclick = quitRun;
+    document.getElementById("quit").onclick = () => backTo();
     const check = document.getElementById("check");
     const next = document.getElementById("next");
     if (next) { next.onclick = () => { R.i++; renderStep(); }; next.focus(); return; }
@@ -1451,7 +1448,7 @@
   let sheetEl = null, sheetTrigger = null;
   function closeSheet(noFocus) {
     if (!sheetEl) return;
-    if (!noFocus && sheetTrigger && history.state?.sheet) return history.back();
+    if (!noFocus && sheetTrigger && history.state?.sheet) return backTo();
     sheetEl.remove(); sheetEl = null;
     const t = sheetTrigger; sheetTrigger = null;
     if (!noFocus && t && document.contains(t)) t.focus();
@@ -1597,8 +1594,9 @@
     const next = nextSkill(), current = next && placeFor(next.sec.id);
     const selected = choose ? places.find((p) => p.id === history.state?.place) || current || places[0] : current;
     const number = (n) => String(n).padStart(2, "0");
+    const titleTag = choose ? "h2" : "h1";
     const name = `<div class="place-title${selected?.name.length > 9 ? " long" : ""}"><small>${choose ? `Place ${number(places.indexOf(selected) + 1)} / ${number(places.length)}` : next ? "Up next" : "Course complete"}</small>
-      <h1>${esc(selected?.name || (next ? "All units" : "The town"))}</h1></div>`;
+      <${titleTag}>${esc(selected?.name || (next ? "All units" : "The town"))}</${titleTag}></div>`;
     // Tab across each row of landmarks from left to right.
     const pins = [...places].sort((a, b) => a.y - b.y || a.x - b.x).map((p) => {
       const active = p === selected;
@@ -1942,15 +1940,29 @@
     else history.pushState({ ...state, from: curView }, "", "#" + name);
     renderRoute();
   }
+  // A second tap can reach either the old button or its replacement after popstate.
+  let backPending = false, lastBack = -Infinity;
   function backTo(fallback, state) {
-    if (history.state?.from) return history.back();
+    if (backPending || performance.now() - lastBack < 220) return;
+    if (R && !leaveRun()) return;
+    lastBack = performance.now();
+    if (!fallback || history.state?.from) {
+      backPending = true;
+      return history.back();
+    }
     // A deep link has no parent in this tab. Back must not create a loop.
     history.replaceState(state || null, "", "#" + fallback);
     renderRoute();
   }
+  let restoreOrigin = null;
   function renderRoute() {
-    // Reload and Forward can revisit a finished run. Never replay its grade.
-    if (history.state?.run) history.replaceState(null, "");
+    // On reload or Forward, collapse [parent, origin, expired run] to [parent, origin].
+    if (history.state?.run) {
+      const origin = history.state.origin;
+      if (!origin?.from) return history.back(); // direct link, no in-app parent
+      restoreOrigin = { origin, url: location.href };
+      return history.go(-2);
+    }
     const state = history.state || {}, name = location.hash.slice(1) || "home";
     const place = places.find((p) => "place-" + p.id === name);
     const unit = name.startsWith("unit-") && units.get(name.slice(5));
@@ -1981,9 +1993,20 @@
     refreshStats();
   }
   history.scrollRestoration = "manual";
+  // Cancel a new hash before it enters history when the browser supports this.
+  window.navigation?.addEventListener("navigate", (e) => {
+    if (R && e.hashChange && e.navigationType === "push" && e.cancelable && !leaveRun()) e.preventDefault();
+  });
   window.addEventListener("popstate", () => {
+    backPending = false;
+    if (restoreOrigin) {
+      history.pushState(restoreOrigin.origin, "", restoreOrigin.url);
+      restoreOrigin = null;
+    }
+    if (R && history.state?.run) return; // restoring the run after a cancelled navigation
     if (R && !leaveRun()) {
-      history.pushState({ run: true }, "", "#" + curView);
+      if ((location.hash.slice(1) || "home") === curView) history.forward();
+      else history.back();
       return;
     }
     if (sheetTrigger && !history.state?.sheet && curView === location.hash.slice(1)) return closeSheet();
@@ -2003,7 +2026,7 @@
   });
   document.addEventListener("keydown", (e) => {
     if (!R) return;
-    if (e.key === "Escape") return quitRun();
+    if (e.key === "Escape") return backTo();
     const tag = (e.target.tagName || "").toLowerCase();
     if (tag === "textarea" || tag === "input") return;
     if (/^[1-4]$/.test(e.key)) { const b = app.querySelectorAll(".mi-choices .mi-choice")[+e.key - 1]; if (b && !R.queue[R.i].type.startsWith("match")) b.click(); }
