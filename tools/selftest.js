@@ -11,7 +11,8 @@ const stub = new Proxy(function () {}, { get: (t, k) => (k === Symbol.toPrimitiv
 function load(stored, sentences) {
   const ls = Object.assign({}, stored);
   const w = {
-    document: stub, history: stub, navigator: {}, console, URL, setTimeout: () => 0, Audio: function () { return stub; }, matchMedia: () => ({ matches: false }),
+    history: { state: null, pushState(s) { this.state = s; }, replaceState(s) { this.state = s; } },
+    document: stub, navigator: {}, console, URL, setTimeout: () => 0, Audio: function () { return stub; }, matchMedia: () => ({ matches: false }),
     getComputedStyle: () => ({ getPropertyValue: () => "250" }), location: { hash: "", hostname: "localhost" },
     localStorage: { getItem: (k) => (k in ls ? ls[k] : null), setItem: (k, v) => { ls[k] = String(v); } }
   };
@@ -32,6 +33,16 @@ const { dbg, C } = base;
 let gapLines = []; // docs/SENTENCE-GAPS.md is written from the two sentence checks below
 const lessons = C.sections.filter((s) => !s.reference).flatMap((s) => s.lessons);
 const items = dbg.items();
+
+test("local scripts and styles use the service worker release version", () => {
+  const version = read("sw.js").match(/const CACHE_VERSION = "v(\d+)"/)[1];
+  const base = new URL("https://example.org/");
+  const refs = read("index.html").matchAll(/\b(?:href|src)=["']([^"']+)["']/gi);
+  const assets = Array.from(refs, ([, ref]) => new URL(ref, base))
+    .filter((url) => url.origin === base.origin && /\.(css|js)$/i.test(url.pathname));
+  assert.ok(assets.length);
+  for (const url of assets) assert.strictEqual(url.search, "?v=" + version, url.pathname);
+});
 
 test("town places cover every path unit exactly once", () => {
   const path = C.sections.filter((s) => !s.reference).map((s) => s.id);
