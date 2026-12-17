@@ -349,6 +349,8 @@ function learner(t) { // what this learner has been shown, read from the saved p
   const missing = (it) => { const ok = covered(it); return it.ig.split(/\s+/).filter((w) => key3(w)).filter((_, i) => !ok[i]); };
   return { shown, phrases, meet, share, missing, isHelper: (it) => helpers.some((h) => h.ig === it.ig) };
 }
+// The longest run of one type that could have been another (a choice or a building question).
+const longestRun = (q) => { let n = 0, max = 0, last = ""; q.filter((e) => e.type !== "card").forEach((e) => { n = e.type === last ? n + 1 : 1; last = e.type; if (["mc-ig2en", "mc-en2ig", "listen-mc", "bank", "fill-blank", "type"].includes(e.type)) max = Math.max(max, n); }); return max; };
 // Checks one queue against the rules, then saves what it showed and asked. Returns the rules it broke.
 function playQueue(t, les, key, q, wrongRate) {
   const L = learner(t), W = t.dbg.S.words, before = new Set(Object.keys(W).filter((k) => W[k].s >= 1)), bad = [], first = new Map(), asked = new Set();
@@ -367,16 +369,23 @@ function playQueue(t, les, key, q, wrongRate) {
     if (long3(it)) {
       if (!own && share < 1) fail(1, e, "borrowed sentence with a word never shown");
       if (own && share < 1 && !L.shown.has(it.ig)) fail(2, e, "own sentence neither covered nor shown");
-      if (own && share < 2 / 3 && !before.has(it.ig)) [e.type, t.dbg.altType(e)].forEach((type, k) => { if (BUILDING.includes(type)) fail(3, { type, item: it }, (k ? "after a mistake, " : "") + "building a sentence with " + Math.round(share * 100) + "% of its words shown"); });
+      [e.type, t.dbg.altType(e)].forEach((type, k) => {
+        const why = (k ? "after a mistake, " : "") + Math.round(share * 100) + "% of its words shown, " + (before.has(it.ig) ? "" : "not ") + "right before";
+        if (own && share < 2 / 3 && !before.has(it.ig) && BUILDING.includes(type)) fail(3, { type, item: it }, "building too soon, " + why);
+        if (type === "type" && !(share >= 2 / 3 && before.has(it.ig))) fail("3b", { type, item: it }, "typing too soon, " + why);
+      });
     }
-    L.meet(it); if (first.has(it.ig)) asked.add(it.ig); else first.set(it.ig, i);
+    L.meet(it); if (first.has(it.ig)) asked.add(it.ig); else { first.set(it.ig, i); if (e.type !== "new-word") asked.add(it.ig); }
   });
-  fresh.forEach((it) => { if (!asked.has(it.ig)) fail(5, { type: "new item", item: it }, "no question after its introduction"); });
+  first.forEach((i, ig) => { if (!asked.has(ig)) fail(5, q[i], "no question after its introduction"); });
+  fresh.forEach((it) => { if (![...first.keys()].includes(it.ig) || !asked.has(it.ig)) fail(5, { type: "new item", item: it }, "not introduced and then asked"); });
+  if (longestRun(q) > 3) fail("run", { type: "queue" }, longestRun(q) + " of one type in a row");
   const n = q.filter((e) => e.type !== "card").length; if (!n || n > 15) fail(5, { type: "queue" }, n + " exercises");
   const up = new Set(), put = (it, ok) => { const w = W[it.ig] = W[it.ig] || { s: 0, seen: 0, wrong: 0, due: "2026-01-01" }; if (ok === undefined) return; w.seen++; if (!ok) { w.s = Math.max(0, w.s - 2); w.wrong++; missed.push(it.ig); } else if (!up.has(it.ig)) { up.add(it.ig); w.s = Math.min(5, w.s + 1); } };
-  q.forEach((e) => { if (e.type === "match") e.items.forEach((it) => put(it, true)); else if (e.item) put(e.item, e.type === "intro" ? undefined : Math.random() >= wrongRate); });
+  q.forEach((e) => { if (e.type === "match") e.items.forEach((it) => put(it, wrongRate < 1)); else if (e.item) put(e.item, e.type === "intro" ? undefined : Math.random() >= wrongRate); });
   const rec = t.dbg.S.levels[les.id] = t.dbg.S.levels[les.id] || { r: {}, carry: [] };
-  rec.r[key] = { acc: 80, best: 80, n: 1 }; rec.carry = [...new Set(missed.filter((k) => les.items.some((x) => x.ig === k)))].slice(0, 6);
+  const done = new Set(q.filter((e) => e.prev && !missed.includes(e.item.ig)).map((e) => e.item.ig));
+  rec.r[key] = { acc: 80, best: 80, n: 1 }; rec.carry = [...new Set(missed.filter((k) => les.items.concat(les._sent).some((x) => x.ig === k)).concat(rec.carry.filter((k) => !done.has(k))))]; // as finishRun keeps them, extra sentences too
   if (key === keys[keys.length - 1]) t.dbg.S.completed[les.id] = { times: 1, best: 80, date: "2026-01-01" };
   return bad;
 }
@@ -387,7 +396,7 @@ function playAll(list, each, opts) {
   t.dbg.S.speakOn = Math.random() < 0.5;
   list.forEach(({ id }) => { const les = t.dbg.findLesson(id).les; t.dbg.levelsFor(les).forEach((key) => {
     const q = t.dbg.buildLevel(id, key); if (!isRead(les)) { max = Math.max(max, q.filter((e) => e.type !== "card").length); if (each) each(les, key, q, t); }
-    const b = playQueue(t, les, key, q, 0.15); if (!isRead(les)) bad.push(...b);
+    const b = playQueue(t, les, key, q, opts && opts.wrong || 0.15); if (!isRead(les)) bad.push(...b);
   }); });
   return { t, bad, max };
 }
@@ -403,13 +412,17 @@ test("a new learner is never asked for a sentence before its words are shown (wh
   let bad = [], levels = 0, max = 0;
   for (let k = 0; k < REPEATS; k++) { const r = playAll(pathSecs.flatMap((s) => s.lessons), (les, key, q, t) => { levels++; courseRuns.push({ id: les.id, key, q, t }); }); bad.push(...r.bad); max = Math.max(max, r.max); }
   report("course in order", bad, levels, max);
-  let cold = []; levels = max = 0;
-  for (let k = 0; k < REPEATS; k++) { const t = load({}); pathSecs.forEach((s) => { const S = t.dbg.S; S.words = {}; S.levels = {}; S.completed = {}; const r = playAll(s.lessons, () => levels++, { t }); cold.push(...r.bad); max = Math.max(max, r.max); }); }
-  report("every unit cold", cold, levels, max);
+  const cold = []; let run = 0;
+  [["every unit cold", 0.15, REPEATS], ["every unit cold, all answers wrong", 1, 2]].forEach(([name, wrong, times]) => {
+    const found = []; levels = max = 0;
+    for (let k = 0; k < times; k++) { const t = load({}); pathSecs.forEach((s) => { const S = t.dbg.S; S.words = {}; S.levels = {}; S.completed = {}; const r = playAll(s.lessons, (les, key, q) => { levels++; if (wrong === 1) run = Math.max(run, longestRun(q)); }, { t, wrong }); found.push(...r.bad); max = Math.max(max, r.max); }); }
+    report(name, found, levels, max); cold.push(...found);
+  });
+  console.log("    longest run of one type, all answers wrong: " + run);
   const odd = [], t = load({}), levelLessons = lessons.filter((l) => !isRead(l)), any = (a) => a[Math.floor(Math.random() * a.length)]; levels = 400; max = 0;
   for (let k = 0; k < levels; k++) { // saves of any shape: some words and helper cards seen, leftover mistakes, any level of any lesson
     const S = t.dbg.S, p = Math.random(), les = t.dbg.findLesson(any(levelLessons).id).les, key = any(t.dbg.levelsFor(les));
-    S.words = {}; S.completed = {}; S.levels = { [les.id]: { r: {}, carry: les.items.filter(() => Math.random() < 0.3).map((i) => i.ig) } };
+    S.words = {}; S.completed = {}; S.levels = { [les.id]: { r: {}, carry: les.items.concat(les._sent).filter(() => Math.random() < 0.3).map((i) => i.ig) } };
     items.concat(C.helpers || []).forEach((i) => { if (Math.random() < p) S.words[i.ig] = { s: any([0, 1, 3]), seen: 1, wrong: 0, due: "2026-01-01" }; });
     const q = t.dbg.buildLevel(les.id, key); max = Math.max(max, q.filter((e) => e.type !== "card").length); odd.push(...playQueue(t, les, key, q, 0.15));
   }
@@ -477,6 +490,24 @@ test("Got it on a helper or sentence card saves it as shown, and never changes a
   again.dbg.grade(helper.from, true); assert.strictEqual(again.dbg.S.words[helper.from].s, 1, "shown today still counts as a first right answer");
 });
 
+test("all answers wrong, with mistakes coming back as in the app: no long run of one type, no typing too soon", () => {
+  const next = { focus() {} }, cont = { focus() {} }; let most = 0, played = 0;
+  ["greetings", "intro", "family", "arts", "time"].forEach((id) => {
+    const t = load({}, null, { ids: { next, cont } }), S = () => t.dbg.S;
+    t.C.sections.find((s) => s.id === id).lessons.filter((l) => !isRead(l)).forEach((l) => t.dbg.levelsFor(l).concat("recap", "recap").forEach((key) => {
+      t.dbg.startLevel(l.id, key); const R = t.dbg.R, before = json(S().words); played++;
+      while (t.dbg.R) {
+        const e = R.queue[R.i];
+        if (!e.item || e.type === "intro") { next.onclick(); continue; } // a card, a match, or the next step
+        if (e.type === "type" && long3(e.item)) assert.ok((before[e.item.ig] || { s: 0 }).s >= 1, "typed too soon: " + e.item.ig);
+        t.dbg.submit(false, ""); cont.onclick();
+      }
+      most = Math.max(most, longestRun(R.queue));
+    }));
+  });
+  console.log("    longest run of one type in " + played + " levels: " + most); assert.ok(most <= 3, "a run of " + most);
+});
+
 test("a carried extra sentence waits,and stays saved, until its words are shown", () => {
   const t = load({}), S = t.dbg.S, les = t.dbg.findLesson("fam-core").les, it = les._sent.find((x) => toks3(x.ig).includes("enyi")), rec = { s: 0, seen: 1, wrong: 1, due: "2026-01-01" };
   les.items.slice(0, 4).map((i) => i.ig).concat(it.ig).forEach((k) => { S.words[k] = Object.assign({}, rec); });
@@ -492,7 +523,7 @@ test("a carried extra sentence waits,and stays saved, until its words are shown"
 test("daily test, practice, review and repeats show a sentence before asking it, if an old save never met it", () => {
   const t = load({}), S = t.dbg.S; lessons.forEach((l) => { S.completed[l.id] = { times: 1, best: 80, date: "2026-11-01" }; });
   let cards = 0;
-  const check = (q) => { const L = learner(t); assert.ok(q.length); q.forEach((e) => { (e.type === "match" ? e.items : [e.item]).forEach((it) => assert.ok(!long3(it) || e.type === "intro" || L.shown.has(it.ig), e.type + " " + it.ig)); if (e.type === "intro") { cards++; L.meet(e.item); } }); };
+  const check = (q) => { const L = learner(t); assert.ok(q.length); q.forEach((e) => { if (e.type === "type" && long3(e.item)) assert.ok(L.share(e.item) >= 2 / 3 && (S.words[e.item.ig] || { s: 0 }).s >= 1, "typed too soon: " + e.item.ig);(e.type === "match" ? e.items : [e.item]).forEach((it) => assert.ok(!long3(it) || e.type === "intro" || L.shown.has(it.ig), e.type + " " + it.ig)); if (e.type === "intro") { cards++; L.meet(e.item); } }); };
   for (let k = 0; k < 10; k++) check(t.dbg.buildReview(10));
   C.sections.filter((s) => !s.reference).forEach((s) => { const sec = t.C.sections.find((x) => x.id === s.id); ["practice", "review"].forEach((kind) => check(t.dbg.nodeQueue(sec, kind, sec.lessons))); sec.lessons.filter((l) => !isRead(l)).forEach((l) => check(t.dbg.buildLesson(sec, l, { repeat: true }))); });
   assert.ok(cards > 100);

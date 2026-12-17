@@ -259,6 +259,8 @@ Counts: GUIDES 60 units (all non-reference units, 5 key phrases each, 33 key phr
 - **Helper phrases** (`CURRICULUM.helpers`, e.g. "A bụ m"): a "New phrase" card just before the first sentence that needs one, at most 2 per level. Not lesson items, never asked.
 - **Sentences from other lessons or `data/sentences.js`**: only when every word is known or inside a known helper phrase.
 - **The lesson's own sentences**: the same, or first shown whole on a card. Building one (bank, gap, typing, tapping, pattern) needs 2/3 of its words, or a right answer in an earlier level; before that, choose the meaning or the Igbo.
+- **Typing a whole sentence** (any sentence, also in the daily test, practice and review) needs both: 2/3 of its words shown and a right answer before.
+- A missed extra sentence waits in `carry` until its words are shown. A fourth question of one type in a row changes type (`vary`).
 - "Got it" on these cards saves `{ s: 0, seen: 0, wrong: 0, due }` if the word has no record. All exercises and cards together stay at 15 or fewer.
 - `tools/selftest.js` plays the course in order, every unit cold and random saves, and fails on any breach.
 

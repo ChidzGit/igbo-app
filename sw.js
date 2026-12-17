@@ -8,7 +8,7 @@
    Google Fonts (fonts.googleapis.com CSS + fonts.gstatic.com files) are
    stale-while-revalidate in their own runtime cache, so Nunito / Noto Sans
    keep working offline after the first online visit. */
-const CACHE_VERSION = "v20"; // Match local CSS and JS query strings in index.html.
+const CACHE_VERSION = "v21"; // Match local CSS and JS query strings in index.html.
 const AUDIO_CACHE = "mmuta-igbo-audio-2"; // Rename when clips in audio/ change, so saved copies are replaced.
 const OLD_AUDIO_CACHE = "mmuta-igbo-audio"; // The name before that: still plays offline until each new copy arrives.
 const FONT_CACHE = "mmuta-igbo-fonts";
