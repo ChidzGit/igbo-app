@@ -445,7 +445,7 @@ test("a new learner is never asked for a sentence before its words are shown (wh
     report(name, found, levels, max); cold.push(...found);
   });
   console.log("    longest run of one type, all answers wrong: " + run);
-  const odd = [], t = load({}), levelLessons = lessons.filter((l) => !isRead(l)), any = (a) => a[Math.floor(Math.random() * a.length)]; levels = 400; max = 0;
+  const odd = [], t = load({}), levelLessons = lessons.filter((l) => l.type !== "letters"), any = (a) => a[Math.floor(Math.random() * a.length)]; levels = 400; max = 0;
   for (let k = 0; k < levels; k++) { // saves of any shape: some words and helper cards seen, leftover mistakes, any level of any lesson
     const S = t.dbg.S, p = Math.random(), les = t.dbg.findLesson(any(levelLessons).id).les, key = any(t.dbg.levelsFor(les));
     S.words = {}; S.completed = {}; S.levels = { [les.id]: { r: {}, carry: les.items.concat(les._sent).filter(() => Math.random() < 0.3).map((i) => i.ig) } };
@@ -477,6 +477,7 @@ test("a learner who stops after some cards sees them again, and a word only show
     [dbg.nodeQueue(sec, "practice", [les]), dbg.buildLesson(sec, les, { repeat: true })].forEach((q) => cardBreaches(t, les, q, (rule, e, why) => { if (rule !== "card 3") assert.fail(rule + " " + e.item.ig + " " + why); }));
     const plan = dbg.planListen(dbg.listenPool(), sec); assert.ok(plan.queue.every((x, i) => !only.includes(x.key) || plan.queue.findIndex((y) => y.key === x.key) !== i || x.hear), "Listen and speak plays it before asking");
   });
+  lessons.filter((l) => l.lessonMode === "read").forEach((l) => { dbg.S.words = {}; const { sec, les } = dbg.findLesson(l.id); dbg.buildLesson(sec, les, { repeat: true }).forEach((e) => assert.ok(["intro", "mc-ig2en"].includes(e.type), "a reading lesson only asks for the meaning")); });
 });
 
 // The learner the two checks below judge content by: every lesson before this one finished, and every helper card seen.
@@ -698,6 +699,7 @@ function phraseAt(words, k, blank) {
   }
   return best.join(" ");
 }
+const real = (key) => key.replace(/1/g, "\u0323").replace(/2/g, "\u0307").normalize("NFC"); // key3 spelling -> the app's
 const plainText = (h) => h.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
 // What the app made tappable: one entry per word, "" for plain text.
 const tapsOf = (html) => html.replace(/<span class="mi-blank".*?<\/span>/g, "_").replace(/<button type="button" class="mi-tap" data-tap="([^"]*)"[^>]*>([^<]*)<\/button>/g, (_, k) => "\u0001" + k.replace(/ /g, "\u0002")).replace(/<[^>]*>/g, "").trim().split(/\s+/).map((w) => (w[0] === "\u0001" ? plainText(w.slice(1)).split("\u0002").map(key3).join(" ") : ""));
@@ -719,7 +721,12 @@ test("tap a word: the longest phrase with a meaning wins, in every item, story l
 
 test("tap a word: no match reaches over the blank, for every position in every item and every pattern", () => {
   let n = 0;
-  const check = (it, blank) => { const w = split3(it.ig), got = tapsOf(dbg.tapHtml(it, { blank })); assert.deepStrictEqual(got, w.map((_, k) => (k === blank ? "" : phraseAt(w, k, blank))), it.ig + " without word " + blank); n++; };
+  const told = {}, igOf = (key) => (told[key] ||= [...dbg.meaningHtml(real(key)).matchAll(/mi-ig-em">([^<]*)</g)].flatMap((m) => toks3(plainText(m[1])))); // the Igbo in a bubble
+  const check = (it, blank) => {
+    const w = split3(it.ig), got = tapsOf(dbg.tapHtml(it, { blank })), gone = key3(w[blank]), seen = w.filter((_, k) => k !== blank).map(key3); n++;
+    assert.deepStrictEqual(got, w.map((_, k) => (k === blank ? "" : phraseAt(w, k, blank))), it.ig + " without word " + blank);
+    got.filter(Boolean).forEach((key) => assert.ok(!gone || seen.includes(gone) || !igOf(key).includes(gone), it.ig + " without word " + blank + ": " + key + " shows it"));
+  };
   items.filter((i) => !isRead(i._ctx.les)).forEach((it) => split3(it.ig).forEach((_, k) => check(it, k)));
   lessons.forEach((l) => { for (let k = 0; k < 5; k++) { const p = dbg.findPattern(dbg.findLesson(l.id).les); if (p) check(p.target, p.blankIdx); } });
   assert.ok(n > 2000);
@@ -728,7 +735,7 @@ test("tap a word: no match reaches over the blank, for every position in every i
 test("tap a word: every meaning of a spelling, the being-checked flag, only real recordings, nothing longer than two words", () => {
   let several = 0, flagged = 0, silent = 0;
   glossary.forEach((list, key) => {
-    const html = dbg.meaningHtml(key.replace(/1/g, "\u0323").replace(/2/g, "\u0307").normalize("NFC")), clips = new Set(Object.values(base.W.AUDIO).map((a) => a.file));
+    const html = dbg.meaningHtml(real(key)), clips = new Set(Object.values(base.W.AUDIO).map((a) => a.file));
     if (new Set(list.map((i) => i.en)).size > 1) several++;
     list.forEach((it) => assert.ok(plainText(html).includes(it.en), key + ": " + it.en));
     assert.strictEqual((html.match(/being checked/g) || []).length >= 1, list.some((i) => i.unsure), key); if (list.some((i) => i.unsure)) flagged++;

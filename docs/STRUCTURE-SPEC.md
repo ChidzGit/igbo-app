@@ -273,7 +273,7 @@ Counts: GUIDES 60 units (all non-reference units, 5 key phrases each, 33 key phr
 
 ### Tap a word for its meaning (17 Dec 2026)
 - `tapHtml` turns Igbo text into buttons. Every place that shows Igbo to read uses it: questions, cards, stories, speaking and the answer sheet. Not answer options, tiles, pairs, letters, reading lessons or Listen and speak.
-- Meanings come only from our own items of one or two words (and their `alt`) and the helper phrases. The longest phrase around the word wins, all items with that spelling are shown, and unsure ones keep their flag. A phrase never reaches over a blank or the end of a clause. A word without a meaning is plain text.
+- Meanings come only from our own items of one or two words (and their `alt`) and the helper phrases. The longest phrase around the word wins, all items with that spelling are shown, and unsure ones keep their flag. A shorter form shows itself, not the full name ("egusi", not "ofe egusi"). A phrase never reaches over a blank or the end of a clause. A word without a meaning is plain text.
 - The bubble plays a real recording or has no speaker. Looking before a right answer leaves strength and due date as they were (`grade(key, ok, looked)`); everything else counts as usual.
 - The bubble is a native `popover`. Browsers without it show plain text.
 

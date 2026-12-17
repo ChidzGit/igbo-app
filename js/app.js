@@ -643,20 +643,22 @@
       const it = e.item;
       if (!it || e.letters || answered(it._key) || seen.has(it)) return [e];
       seen.add(it);
-      return [mk("intro", it, null, it._ctx.les), Object.assign(e, { type: pick(["mc-ig2en", "mc-en2ig"], 1)[0], hard: false })];
+      return [mk("intro", it, null, it._ctx.les), Object.assign(e, { type: notLetters(it) ? pick(["mc-ig2en", "mc-en2ig"], 1)[0] : "mc-ig2en", hard: false })];
     });
   }
 
   /* ───────────── tap a word for its meaning ─────────────
      Only from our own short items (one or two words, with their other spellings) and helper phrases. No meaning: plain text. */
-  let glosses = null; // "nwa nwoke" -> the items with that spelling, tone marks ignored
+  let glosses = null; // "nwa nwoke" -> what our items say it means, tone marks ignored: [{ ig, en, unsure }]
   function glossFor(words) {
     if (!glosses) {
       glosses = new Map();
       const add = (it, spelling) => {
         const t = toksOf(spelling), k = t.join(" "), list = glosses.get(k) || [];
         if (!t.length || spelling.includes("…") || (it._ctx && t.length > 2) || list.some((o) => o.en === it.en)) return;
-        glosses.set(k, [...list, it]);
+        // Another word or a shorter form ("egusi" for "ofe egusi") is shown as itself, with its own clip only: the full name may be the missing word.
+        const bare = (s) => plain(s).replace(/ /g, "");
+        glosses.set(k, [...list, { ig: bare(spelling) === bare(it.ig) ? it.ig : spelling, en: it.en, unsure: it.unsure }]);
       };
       ALL_ITEMS().filter((it) => !it._ctx.sec.reference && wordCount(it.ig) <= 2).concat(HELPERS).forEach((it) => [it.ig, ...(it.alt || [])].forEach((w) => add(it, w)));
     }
@@ -885,7 +887,7 @@
   function altType(ex) {
     const it = ex.item, les = it._ctx.les;
     if (les.type === "letters") return ex.type === "mc-lhear" && letterWord(it) ? "mc-lword" : "mc-lhear";
-    if (les.lessonMode === "read") return ex.type === "mc-ig2en" ? "mc-en2ig" : "mc-ig2en"; // never built or typed
+    if (les.lessonMode === "read") return "mc-ig2en"; // reading lessons only ask for the meaning
     const o = typeOpts(it), same = ex.type;
     const c = ["mc-ig2en", "mc-en2ig", "listen-mc", "bank", "type", "fill-blank"].filter((t) => t !== same && (t === "listen-mc" ? okListenMc(it) : t.startsWith("mc") || o[t]) && !ex.no?.includes(t));
     return c.length ? pick(c, 1)[0] : same;
@@ -973,8 +975,9 @@
     const mkx = (type, it, extra) => Object.assign(mk(type, it, sec, les), extra || {});
     // Listen & read lessons: card + meaning, per level (new cards for this level's group, then meaning questions).
     if (les.lessonMode === "read") {
-      const cards = newGroup.concat(focus.filter((it) => !newGroup.includes(it) && !answered(it._key)));
+      const cards = newGroup.concat(focus.filter((it) => !newGroup.includes(it) && !answered(it._key))).slice(0, Math.max(5, newGroup.length)); // the rest wait, as below
       const q = cards.map((it) => mkx("intro", it));
+      focus = focus.filter((it) => answered(it._key) || cards.includes(it));
       shuffle(focus).sort((a, b) => cards.includes(b) - cards.includes(a)).forEach((it) => q.push(mkx("mc-ig2en", it)));
       missed.slice(0, 3).forEach((it) => q.push(mkx("mc-ig2en", it, { prev: true })));
       return smooth(q.slice(0, CAP), cardGate(cards));
