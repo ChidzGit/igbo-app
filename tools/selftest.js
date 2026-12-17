@@ -104,6 +104,15 @@ test("local scripts and styles use the service worker release version", () => {
   for (const url of assets) assert.strictEqual(url.search, "?v=" + version, url.pathname);
 });
 
+test("the service worker keeps clips saved before the volume change", () => {
+  const on = {}, gone = [];
+  const now = (v) => ({ then: (f) => now(f(v)) }); // runs callbacks at once, so this check stays synchronous
+  const caches = { keys: () => now(["mmuta-igbo-v1", "mmuta-igbo-audio", "mmuta-igbo-fonts"]), delete: (k) => gone.push(k) };
+  vm.runInNewContext(read("sw.js"), { self: { addEventListener: (e, f) => { on[e] = f; }, clients: { claim() {} } }, caches, Promise: { all: (x) => x } });
+  on.activate({ waitUntil() {} });
+  assert.deepStrictEqual(gone, ["mmuta-igbo-v1"]);
+});
+
 test("town places cover every path unit exactly once", () => {
   const path = C.sections.filter((s) => !s.reference).map((s) => s.id);
   const mapped = json(base.W.PLACES).flatMap((p) => p.units);
