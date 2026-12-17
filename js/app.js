@@ -901,7 +901,7 @@
   function startRun(opts) {
     if (!opts.queue.length) { toast("Finish a lesson first to unlock this!"); return; }
     if (!history.state?.run) {
-      if (!history.state?.sheet) remember();
+      if (!history.state?.sheet) remember(opts.from);
       const { sheet, ...origin } = history.state;
       history[sheet ? "replaceState" : "pushState"]({ run: true, origin }, "");
     }
@@ -1730,6 +1730,7 @@
     const np = nodeProgress(les);
     return `<span class="pips" aria-hidden="true">${np.keys.map((k) => `<i class="${S.levels[les.id]?.r[k] ? "done" : k === np.next ? "current" : ""}"></i>`).join("")}</span>`;
   }
+  const listenBtn = (sec, cls) => `<button class="${cls}" data-listen="${sec.id}">${icon("phones")}<span>Listen and speak<small>5 min</small></span>${icon("right")}</button>`;
   const heading = (name, action, label, symbol) => `<header class="heading">
     <button id="back" class="square" aria-label="Back">${icon("back")}</button>
     <h1>${esc(name)}</h1><button class="minor" data-route="${action}">${icon(symbol)}${label}</button></header>`;
@@ -1749,7 +1750,7 @@
         data-pin="${p.id}" aria-pressed="${active}" aria-label="${esc(p.name)}, ${p.units.length} units${awake ? ", started" : ""}">
         <span class="gem">${icon(p.id)}</span><span class="tag">${p.id === "home" ? "Compound" : esc(p.name)}</span></button>`;
     }).join("");
-    const daily = S.daily[today()], xp = S.xpByDay[today()] || 0, available = !choose && learnedItems().length > 0;
+    const xp = S.xpByDay[today()] || 0;
     let panel;
     if (choose) {
       const secs = selected.units.map((id) => units.get(id)).filter(Boolean);
@@ -1767,7 +1768,7 @@
         <button class="gold" id="continue">Continue${icon("go")}</button>` :
         `<h2>All lessons complete</h2><button class="gold" data-route="units">Practise a lesson${icon("go")}</button>`}</div>
         <div class="shortcuts">
-          <button class="shortcut" id="daily-go">${icon("daily")}<span>Daily test<small>${daily ? `Done · ${daily.score}/${daily.total}` : available ? `${DAILY_LEN} questions` : "Finish a lesson"}</small></span>${icon("right")}</button>
+          ${listenBtn(next?.sec || path[path.length - 1], "shortcut")}
           <button class="shortcut" data-route="units">${icon("list")}<span>All units<small>${doneCount(path.flatMap((s) => s.lessons))} lessons done</small></span>${icon("right")}</button>
         </div>
         <div class="goal-line">Daily goal <progress aria-label="Daily XP goal" max="${S.goal}" value="${xp}"></progress>${xp}/${S.goal} XP</div>`;
@@ -1783,7 +1784,6 @@
       </div>`;
     if (!choose) {
       if (next) document.getElementById("continue").onclick = () => playSkill(next);
-      document.getElementById("daily-go").onclick = !daily && available ? startDaily : () => go("daily");
       if (S.seenVersion !== C.version) {
         app.insertAdjacentHTML("beforeend", `<details class="mi-card update"><summary>Curriculum v${esc(C.version)} · updated ${esc(C.updated)}</summary>
           <ul class="mi-list text-gloss">${(C.changelog?.[0]?.changes || []).map((c) => `<li>${esc(c)}</li>`).join("")}</ul>
@@ -1830,6 +1830,7 @@
         <div class="unitbody">
           <div class="unit-meta"><span class="mi-ig" lang="ig">${esc(sec.igTitle)}</span> ${count}/${sec.lessons.length} lessons</div>
           <div class="goal"><p>${esc(guideFor(id)?.goal || sec.description)}</p><button class="guide" data-guide="${id}" aria-label="Guidebook for ${esc(sec.title)}">${icon("book")}Guidebook</button></div>
+          ${listenBtn(sec, "listen-row")}
           ${list}</div></details>`;
     }
     const course = (s) => {
@@ -2343,9 +2344,9 @@
   const views = { home: viewHome, daily: viewDaily, words: viewWords, letters: viewLetters, more: viewMore };
   let curView = null;
   // Keep scroll and open panels with the browser entry, separate from saved progress.
-  function remember() {
+  function remember(listen) { // listen: the unit whose Listen and speak button gets focus back
     const open = [...app.querySelectorAll("details[id][open]")].map((el) => el.id);
-    history.replaceState({ ...history.state, open, y: window.scrollY }, "");
+    history.replaceState({ ...history.state, open, y: window.scrollY, listen }, "");
   }
   function go(name, state = {}) {
     if (R) return;
@@ -2404,6 +2405,7 @@
       window.scrollTo(0, state.y);
     }
     if (curView && !unit && !sheetEl) app.focus({ preventScroll: true });
+    if (state.listen) app.querySelector(`[data-listen="${state.listen}"]`)?.focus({ preventScroll: true });
     curView = name;
     refreshStats();
   }
@@ -2428,8 +2430,9 @@
     renderRoute();
   });
   document.addEventListener("click", (e) => {
-    const b = e.target.closest("[data-nav], [data-route]");
-    if (b) go(b.dataset.nav || b.dataset.route);
+    const b = e.target.closest("[data-nav], [data-route], [data-listen]");
+    if (b?.dataset.listen) startListen(units.get(b.dataset.listen));
+    else if (b) go(b.dataset.nav || b.dataset.route);
   });
   document.addEventListener("keydown", (e) => {
     if (R || sheetEl || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;

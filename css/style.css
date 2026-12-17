@@ -951,6 +951,15 @@ body:has(.mi-pop) { overflow: hidden; }
 }
 
 /* ---------- Listen and speak ---------- */
+.shortcut:first-child { width: 56%; }
+.shortcut:last-child { width: 44%; }
+.shortcut span, .listen-row span { min-width: 0; }
+.listen-row { width: 100%; justify-content: flex-start; gap: 10px; padding: 4px 12px; min-height: 52px; margin-bottom: 10px; border: 1px solid var(--edge); border-radius: 6px; background: var(--indigo-soft); color: var(--ink); font-size: 15px; text-align: left; }
+.listen-row .icon { color: var(--indigo); }
+.listen-row .icon:last-child { width: 17px; margin-left: auto; }
+.listen-row span { display: flex; flex-wrap: wrap; gap: 0 12px; align-items: center; }
+.listen-row small { color: var(--ink-muted); text-transform: none; letter-spacing: 0; font: 13px var(--font-body); }
+
 /* --tone colours text and needs contrast with the page; --fill is the badge. */
 .listen { --tone: var(--indigo); --fill: #b8c4ff; --rim: #e1e7ff; min-height: 100svh; display: flex; flex-direction: column; padding-top: env(safe-area-inset-top); }
 .listen:is([data-phase="recall"], [data-phase="repeat"]) { --tone: var(--ochre-ink); --fill: var(--gold); --rim: #fff4c6; }
