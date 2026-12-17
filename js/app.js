@@ -2632,7 +2632,7 @@
     if (e.key === "Escape") { if (!e.repeat && !document.getElementById("meaning")) backTo(); return; } // an open meaning closes first, by itself
     const tag = (e.target.tagName || "").toLowerCase();
     if (tag === "textarea" || tag === "input") return;
-    if (/^[1-4]$/.test(e.key)) { const b = app.querySelectorAll(".mi-choices .mi-choice")[+e.key - 1]; if (b && !R.queue[R.i].type.startsWith("match")) b.click(); }
+    if (/^[1-4]$/.test(e.key)) { const b = app.querySelectorAll(".mi-choices .mi-choice")[+e.key - 1]; if (b && !R.queue[R.i].type.startsWith("match")) { b.click(); b.focus(); clicked = b; } } // so Enter checks it, even after a word was looked up
     if (e.key === "Tab") clicked = null;
     // A button reached by keyboard keeps its own Enter. On the one just clicked, Enter still checks the answer.
     const btn = e.target.closest?.("button, a[href]");
