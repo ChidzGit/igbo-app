@@ -868,7 +868,7 @@
     const newGroup = single ? items : idx === 0 ? g.A : idx === 1 ? g.B : [];
     let focus = idx === 0 ? (single ? items : g.A) : items;
     const rec = S.levels[les.id] || {};
-    const carry = idx > 0 ? (rec.carry || []).map((k) => itemIndex[k] && itemIndex[k].item).filter((it) => it && it._ctx.les === les && S.words[it._key]).slice(0, 3) : [];
+    const missed = idx > 0 ? (rec.carry || []).map((k) => itemIndex[k] && itemIndex[k].item).filter((it) => it && it._ctx.les === les && S.words[it._key]) : [];
     if (les.type === "letters") return buildLesson(sec, les);
     const met = metBefore(les);
     const mkx = (type, it, extra) => Object.assign(mk(type, it, sec, les), extra || {});
@@ -876,7 +876,7 @@
     if (les.lessonMode === "read") {
       const q = newGroup.map((it) => mkx("intro", it));
       shuffle(focus).forEach((it) => q.push(mkx("mc-ig2en", it)));
-      carry.forEach((it) => q.push(mkx("mc-ig2en", it, { prev: true })));
+      missed.slice(0, 3).forEach((it) => q.push(mkx("mc-ig2en", it, { prev: true })));
       return smooth(q).slice(0, 15);
     }
     // New items: this level's group, then any earlier item without a record (added to a lesson finished long ago). They come first; what does not fit waits.
@@ -887,6 +887,7 @@
     fresh.filter((it) => !isSent(it)).forEach(end.meet);
     const ownCard = new Set(fresh.filter((it) => isSent(it) && !now.shown.has(it._key) && !end.usable(it))); // sentences that hold words never shown
     fresh.forEach(end.meet);
+    const carry = missed.filter((it) => les.items.includes(it) || end.usable(it)).slice(0, 3); // a missed extra sentence waits in rec.carry until its words are shown
     const pool = sentencePool(sec, les, focus, end.usable);
     const can = (it) => end.fits("bank", it, les), opts = (it) => can(it) ? typeOpts(it) : {};
     const used = new Map(), norm = [];
@@ -1420,9 +1421,9 @@
       const firstLvl = !rec.r[r.level] || rec.r[r.level].migrated, isLast = r.level === keys[keys.length - 1], old = rec.r[r.level] || {};
       xp = firstLvl ? (LEVEL_DEFS[r.level] || {}).xp || 10 : 5;
       rec.r[r.level] = { acc, best: Math.max(acc, old.best || 0), n: (old.n || 0) + 1, date: today() };
-      // carry: this level's misses + earlier carried items not yet answered right (max 6)
+      // carry: this level's misses + earlier carried items not yet answered right (a level asks 3; the rest wait, so none is dropped)
       const mine = [...r.missed.keys()].filter((k) => itemIndex[k] && itemIndex[k].lesson === les);
-      rec.carry = [...new Set([...mine, ...[...(r.carryIn || [])].filter((k) => !r.carryOk.has(k))])].slice(0, 6);
+      rec.carry = [...new Set([...mine, ...[...(r.carryIn || [])].filter((k) => !r.carryOk.has(k))])];
       const prog = nodeProgress(les);
       if (prog.complete) {
         const first = !S.completed[les.id], nx = fx.sec.lessons[fx.li + 1];

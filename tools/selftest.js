@@ -477,6 +477,18 @@ test("Got it on a helper or sentence card saves it as shown, and never changes a
   again.dbg.grade(helper.from, true); assert.strictEqual(again.dbg.S.words[helper.from].s, 1, "shown today still counts as a first right answer");
 });
 
+test("a carried extra sentence waits,and stays saved, until its words are shown", () => {
+  const t = load({}), S = t.dbg.S, les = t.dbg.findLesson("fam-core").les, it = les._sent.find((x) => toks3(x.ig).includes("enyi")), rec = { s: 0, seen: 1, wrong: 1, due: "2026-01-01" };
+  les.items.slice(0, 4).map((i) => i.ig).concat(it.ig).forEach((k) => { S.words[k] = Object.assign({}, rec); });
+  S.levels[les.id] = { r: { meet: { acc: 0, best: 0, n: 1 } }, carry: [it.ig].concat(les.items.slice(0, 3).map((i) => i.ig)) };
+  t.dbg.save(); t.dbg.startLevel(les.id, "build");
+  assert.ok(!t.dbg.R.queue.some((e) => e.item && e.item.ig === it.ig));
+  t.dbg.items().filter((i) => i._ctx.les === les).slice(0, 8).forEach((i) => { if (i.ig !== it.ig) t.dbg.R.missed.set(i.ig, i); }); // more mistakes than one level takes
+  t.dbg.finishRun(); assert.ok(JSON.parse(t.ls[KEY]).levels[les.id].carry.includes(it.ig));
+  items.forEach((i) => { t.dbg.S.words[i.ig] = Object.assign({}, rec); }); t.dbg.S.levels[les.id].carry = [it.ig];
+  assert.ok(t.dbg.buildLevel(les.id, "recap").some((e) => e.prev && e.item.ig === it.ig), "asked once every word is shown");
+});
+
 test("daily test, practice, review and repeats show a sentence before asking it, if an old save never met it", () => {
   const t = load({}), S = t.dbg.S; lessons.forEach((l) => { S.completed[l.id] = { times: 1, best: 80, date: "2026-11-01" }; });
   let cards = 0;
