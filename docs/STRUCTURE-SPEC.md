@@ -105,7 +105,7 @@ S.completed["<lessonId>"]   // unchanged shape {times,best,date}; set when done 
 
 | Type id | Instruction text (exact) | Have/New | Audio | Appears | Rules |
 |---|---|---|---|---|---|
-| `new-word` (inline) | badge "New word" + "What does this mean?" | New (replaces `intro`) | autoplay if present | L1, L2 | 3 options; learner may tap "Show me" to reveal (counts as seen, not an error). Igbo in `mi-ig` with speaker. |
+| `intro` | badge "New word" / "New phrase", button "Got it" | Have | autoplay if present | any level with a new item | A card, not a question: word, sound, meaning, example, tip. Replaced `new-word` on 17 Dec 2026 (see "Show, then ask"). |
 | `mc-ig2en` | "What does this mean?" | Have | optional | all | 3-4 options; no two options with the same meaning (`enOverlap`). |
 | `mc-en2ig` | "How do you say this in Igbo?" | Have | optional | L2, L3 | as above. |
 | `bank` Igbo -> English | "Tap what this means" | New direction | optional | L1, L2 | 3-6 English tiles. |
@@ -214,7 +214,7 @@ Test checks, every package:
 ## Decisions (user, 14 Nov 2026)
 - **Hearts: none.** Mistakes are recycled (re-asked as a different type → "Previous mistake" at the end → carried into the next level and Practice) but never block.
 - **Levels: 3 per skill now (L1 Meet, L2 Build, L3 Recap), but the level system must be data-driven so it can switch to 5 later**: a single setting (e.g. `CURRICULUM.levelsPerSkill = 3`) plus a level template table that already defines all 5 Duolingo-style levels (L1 Meet, L2 Practise, L3 Build, L4 Produce/HARD, L5 Recap); with 3, use Meet / Build / Recap. Stored progress (`S.levels`) must survive a later change from 3 to 5 (e.g. store per-level results by level key, and treat "all levels done" relative to the current setting).
-- **New words: inline NEW WORD** exercises (badge + audio + "Show me" hint) — no separate intro cards. (Changed 17 Dec 2026 for sentences and helper phrases: see "Teach before test".)
+- **New words: inline NEW WORD** exercises (badge + audio + "Show me" hint) — no separate intro cards. (Reversed 17 Dec 2026: every new item has a card first, see "Show, then ask".)
 - **Practice and Unit Review nodes: optional** — shown on the path, give XP/strength, never gate the next unit.
 
 ## Content files: guides and dialogues (added 14 Nov 2026)
@@ -261,8 +261,21 @@ Counts: GUIDES 60 units (all non-reference units, 5 key phrases each, 33 key phr
 - **The lesson's own sentences**: the same, or first shown whole on a card. Building one (bank, gap, typing, tapping, pattern) needs 2/3 of its words, or a right answer in an earlier level; before that, choose the meaning or the Igbo.
 - **Typing a whole sentence** (any sentence, also in the daily test, practice and review) needs both: 2/3 of its words shown and a right answer before.
 - A missed extra sentence waits in `carry` until its words are shown. A fourth question of one type in a row changes type (`vary`).
-- "Got it" on these cards saves `{ s: 0, seen: 0, wrong: 0, due }` if the word has no record. All exercises and cards together stay at 15 or fewer.
+- "Got it" on a card saves `{ s: 0, seen: 0, wrong: 0, due }` if the word has no record. All exercises and cards together stay at 15 or fewer.
 - `tools/selftest.js` plays the course in order, every unit cold and random saves, and fails on any breach.
+
+### Show, then ask (17 Dec 2026)
+- Every new item of a level is shown on a card (`intro`) before anything asks for it. New = never answered, here or under the same spelling in another lesson. An item already answered elsewhere keeps its recognition question.
+- The first question on it is recognition (`mc-ig2en`, `mc-en2ig` or `listen-mc`). Building, typing and speaking come later.
+- At most two items wait for their first question, so there are never more than two cards in a row. The "harder" headings give way to two phrase cards.
+- Cards are not questions: the counter at the top skips them. A level has 8 to 15 questions, and cards plus questions stay at 15 or fewer. Reading lessons have 5 sentences and only ask for the meaning, so some of their levels have 5 questions.
+- `seen: 0` means shown but never answered. Such a word is not counted as learned, is not in the daily test, is new in Listen and speak, and gets its card again in lessons and practice.
+
+### Tap a word for its meaning (17 Dec 2026)
+- `tapHtml` turns Igbo text into buttons. Every place that shows Igbo to read uses it: questions, cards, stories, speaking and the answer sheet. Not answer options, tiles, pairs, letters, reading lessons or Listen and speak.
+- Meanings come only from our own items of one or two words (and their `alt`) and the helper phrases. The longest phrase around the word wins, all items with that spelling are shown, and unsure ones keep their flag. A phrase never reaches over a blank or the end of a clause. A word without a meaning is plain text.
+- The bubble plays a real recording or has no speaker. Looking before a right answer leaves strength and due date as they were (`grade(key, ok, looked)`); everything else counts as usual.
+- The bubble is a native `popover`. Browsers without it show plain text.
 
 ---
 ## Gap check 2026-11-15 (Duolingo notes vs. this app; lesson structure only)
@@ -270,7 +283,7 @@ Counts: GUIDES 60 units (all non-reference units, 5 key phrases each, 33 key phr
 | Duolingo pattern | In our app? | Action |
 |---|---|---|
 | Lessons are mostly sentences (word -> phrase -> sentence ladder) | Partly: Recap >= 4 and Meet/Build >= 2 sentence exercises (median share Build 36%, Recap 46%) | **Done**: aims for Build 50%, Recap 60%, with no minimum (see "Teach before test"); single-word HARD items become sentences; optional `data/sentences.js` is used first |
-| New words inside a translate exercise, no teaching screen (NEW WORD) | Yes (`new-word`) | none |
+| New words inside a translate exercise, no teaching screen (NEW WORD) | No, on purpose: a card first (see "Show, then ask") | none |
 | 12 items + 3 HARD, "make it harder" gear change, cap 15 | Yes | none |
 | NEW PATTERN (inductive grammar) | Yes, but rare (6 lessons) | Needs hand-written `pattern` data (content work), not built |
 | Level 5 recap, mistakes recycled (PREVIOUS MISTAKE, carry) | Yes | none |
