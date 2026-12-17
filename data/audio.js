@@ -104,12 +104,6 @@ window.AUDIO = {
   "license": "CC BY 4.0",
   "source": "https://huggingface.co/datasets/nkowaokwu/ibo-dict"
  },
- "Achọrọ m inye ya akwụkwọ ya.": {
-  "file": "audio/achoro-m-inye-ya-akwukwo-ya-cfd291-nko.mp3",
-  "author": "Nkọwa okwu / IgboAPI contributors",
-  "license": "CC BY 4.0",
-  "source": "https://huggingface.co/datasets/nkowaokwu/ibo-dict"
- },
  "Achọrọ m iri ofe nsara": {
   "file": "audio/achoro-m-iri-ofe-nsara-15ffed-nko.mp3",
   "author": "Nkọwa okwu / IgboAPI contributors",
@@ -169,12 +163,6 @@ window.AUDIO = {
   "author": "Dagentle",
   "license": "CC BY-SA 4.0",
   "source": "https://commons.wikimedia.org/wiki/File:LL-Q33578_(ibo)-Dagentle-Ad%E1%BB%8B_m_mma.wav"
- },
- "Afọ": {
-  "file": "audio/afo-0285e8.mp3",
-  "author": "Adakaibe",
-  "license": "CC BY-SA 4.0",
-  "source": "https://commons.wikimedia.org/wiki/File:LL-Q33578_(ibo)-Adakaibe-%C3%81f%E1%BB%8D%CC%80.wav"
  },
  "Aga m azụ owu ọzọ echi.": {
   "file": "audio/aga-m-azu-owu-ozo-echi-cc2fb0-nko.mp3",
@@ -416,12 +404,6 @@ window.AUDIO = {
   "license": "CC BY 4.0",
   "source": "https://huggingface.co/datasets/nkowaokwu/ibo-dict"
  },
- "Anọ m na mwute": {
-  "file": "audio/ano-m-na-mwute-47d07e.mp3",
-  "author": "Lezechima404",
-  "license": "CC BY-SA 4.0",
-  "source": "https://commons.wikimedia.org/wiki/File:LL-Q33578_(ibo)-Lezechima404-An%E1%BB%8D_m_n%C3%A0_nwute.wav"
- },
  "Apa ahụ bụ ebe o nwere ọnya": {
   "file": "audio/apa-ahu-bu-ebe-o-nwere-onya-bdeabc-nko.mp3",
   "author": "Nkọwa okwu / IgboAPI contributors",
@@ -452,12 +434,6 @@ window.AUDIO = {
   "license": "CC BY 4.0",
   "source": "https://huggingface.co/datasets/nkowaokwu/ibo-dict"
  },
- "Bata n'ime ụlọ": {
-  "file": "audio/bata-n-ime-ulo-188b35.mp3",
-  "author": "Ceentia",
-  "license": "CC BY-SA 4.0",
-  "source": "https://commons.wikimedia.org/wiki/File:LL-Q33578_(ibo)-Ceentia-B%C3%A0t%C3%A1.wav"
- },
  "Bekee": {
   "file": "audio/bekee-e3e63a.mp3",
   "author": "Nachi kim",
@@ -469,12 +445,6 @@ window.AUDIO = {
   "author": "Confidence Obi",
   "license": "CC BY-SA 4.0",
   "source": "https://commons.wikimedia.org/wiki/File:LL-Q33578_(ibo)-Confidence_Obi-bik%C5%8D.wav"
- },
- "Biko, belata ọnụ ya": {
-  "file": "audio/biko-belata-onu-ya-df8b4d.mp3",
-  "author": "Adakaibe",
-  "license": "CC BY-SA 4.0",
-  "source": "https://commons.wikimedia.org/wiki/File:LL-Q33578_(ibo)-Adakaibe-B%C3%A8lata_ego.wav"
  },
  "Biko, chetụ": {
   "file": "audio/biko-chetu-2060fc.mp3",
@@ -938,12 +908,6 @@ window.AUDIO = {
   "license": "CC0",
   "source": "https://commons.wikimedia.org/wiki/File:LL-Q33578_(ibo)-Iwuala_chisom-Ka_%E1%BB%8D_d%E1%BB%8B.wav"
  },
- "Ka ọmesịa": {
-  "file": "audio/ka-omesia-2f2071-nko.mp3",
-  "author": "Nkọwa okwu / IgboAPI contributors",
-  "license": "CC BY 4.0",
-  "source": "https://huggingface.co/datasets/nkowaokwu/ibo-dict"
- },
  "Kedụ": {
   "file": "audio/kedu-cbb10f.mp3",
   "author": "Nwonwu Uchechukwu P",
@@ -988,12 +952,6 @@ window.AUDIO = {
  },
  "Lụọ onye ọ ga-adabara gị na ya": {
   "file": "audio/luo-onye-o-ga-adabara-gi-na-ya-cc72af-nko.mp3",
-  "author": "Nkọwa okwu / IgboAPI contributors",
-  "license": "CC BY 4.0",
-  "source": "https://huggingface.co/datasets/nkowaokwu/ibo-dict"
- },
- "M gara ahịa": {
-  "file": "audio/m-gara-ahia-ede457-nko.mp3",
   "author": "Nkọwa okwu / IgboAPI contributors",
   "license": "CC BY 4.0",
   "source": "https://huggingface.co/datasets/nkowaokwu/ibo-dict"
@@ -1280,12 +1238,6 @@ window.AUDIO = {
   "license": "CC BY 4.0",
   "source": "https://huggingface.co/datasets/nkowaokwu/ibo-dict"
  },
- "Olee ebe ị na-aga?": {
-  "file": "audio/olee-ebe-i-na-aga-d1a0be.mp3",
-  "author": "Dagentle",
-  "license": "CC BY-SA 4.0",
-  "source": "https://commons.wikimedia.org/wiki/File:LL-Q33578_(ibo)-Dagentle-Ked%E1%BB%A5_ebe_%E1%BB%8A_na-aga.wav"
- },
  "Onitsha": {
   "file": "audio/onitsha-91fd11.mp3",
   "author": "Celetex",
@@ -1303,12 +1255,6 @@ window.AUDIO = {
   "author": "Nkọwa okwu / IgboAPI contributors",
   "license": "CC BY 4.0",
   "source": "https://huggingface.co/datasets/nkowaokwu/ibo-dict"
- },
- "Onye ka ị bụ?": {
-  "file": "audio/onye-ka-i-bu-1dead8.mp3",
-  "author": "Dagentle",
-  "license": "CC BY-SA 4.0",
-  "source": "https://commons.wikimedia.org/wiki/File:LL-Q33578_(ibo)-Dagentle-I_b%E1%BB%A5_onye.wav"
  },
  "Onye kụrụ aka n'ụzọ?": {
   "file": "audio/onye-kuru-aka-n-uzo-568be0-nko.mp3",
@@ -1402,18 +1348,6 @@ window.AUDIO = {
  },
  "Yiri akwa i yi ụnyaahụ.": {
   "file": "audio/yiri-akwa-i-yi-unyaahu-8fa227-nko.mp3",
-  "author": "Nkọwa okwu / IgboAPI contributors",
-  "license": "CC BY 4.0",
-  "source": "https://huggingface.co/datasets/nkowaokwu/ibo-dict"
- },
- "Yiri uwe gị ọsọọsọ": {
-  "file": "audio/yiri-uwe-gi-osooso-d2b6e4-nko.mp3",
-  "author": "Nkọwa okwu / IgboAPI contributors",
-  "license": "CC BY 4.0",
-  "source": "https://huggingface.co/datasets/nkowaokwu/ibo-dict"
- },
- "Yoruba": {
-  "file": "audio/yoruba-3f9fb3-nko.mp3",
   "author": "Nkọwa okwu / IgboAPI contributors",
   "license": "CC BY 4.0",
   "source": "https://huggingface.co/datasets/nkowaokwu/ibo-dict"
@@ -1582,12 +1516,6 @@ window.AUDIO = {
  },
  "akwa": {
   "file": "audio/akwa-1cf338.mp3",
-  "author": "Deventus",
-  "license": "CC0",
-  "source": "https://commons.wikimedia.org/wiki/File:LL-Q33578_(ibo)-Deventus-Akwa.wav"
- },
- "akwandina": {
-  "file": "audio/akwandina-e1d3db.mp3",
   "author": "Deventus",
   "license": "CC0",
   "source": "https://commons.wikimedia.org/wiki/File:LL-Q33578_(ibo)-Deventus-Akwa.wav"
@@ -1795,12 +1723,6 @@ window.AUDIO = {
   "author": "Goodymeraj",
   "license": "CC0",
   "source": "https://commons.wikimedia.org/wiki/File:LL-Q33578_(ibo)-Goodymeraj-Ch.wav"
- },
- "chefu": {
-  "file": "audio/chefu-ba35c7.mp3",
-  "author": "Iwuala chisom",
-  "license": "CC0",
-  "source": "https://commons.wikimedia.org/wiki/File:LL-Q33578_(ibo)-Iwuala_chisom-Ch%C3%A9f%C3%B9%C3%B3.wav"
  },
  "chere": {
   "file": "audio/chere-89e8bd.mp3",
@@ -2222,12 +2144,6 @@ window.AUDIO = {
   "license": "CC BY-SA 4.0",
   "source": "https://commons.wikimedia.org/wiki/File:LL-Q33578_(ibo)-Lebron_jay-%C3%ADm%C3%AD.wav"
  },
- "imụlọ": {
-  "file": "audio/imulo-173b4c.mp3",
-  "author": "Sayvhior",
-  "license": "CC BY-SA 4.0",
-  "source": "https://commons.wikimedia.org/wiki/File:LL-Q33578_(ibo)-Sayvhior-ime_%E1%BB%A5l%E1%BB%8D.wav"
- },
  "ire": {
   "file": "audio/ire-2271e8.mp3",
   "author": "Lebron jay",
@@ -2510,12 +2426,6 @@ window.AUDIO = {
   "license": "CC BY 4.0",
   "source": "https://huggingface.co/datasets/nkowaokwu/ibo-dict"
  },
- "mgbaji": {
-  "file": "audio/mgbaji-2c022c.mp3",
-  "author": "Iwuala chisom",
-  "license": "CC BY-SA 4.0",
-  "source": "https://commons.wikimedia.org/wiki/File:LL-Q33578_(ibo)-Iwuala_chisom-Jigida.wav"
- },
  "mgbe": {
   "file": "audio/mgbe-d19337-nko.mp3",
   "author": "Nkọwa okwu / IgboAPI contributors",
@@ -2623,48 +2533,6 @@ window.AUDIO = {
   "author": "Goodymeraj",
   "license": "CC0",
   "source": "https://commons.wikimedia.org/wiki/File:LL-Q33578_(ibo)-Goodymeraj-N.wav"
- },
- "n'akụkụ": {
-  "file": "audio/n-akuku-59c116.mp3",
-  "author": "Chigozirim2005",
-  "license": "CC BY-SA 4.0",
-  "source": "https://commons.wikimedia.org/wiki/File:LL-Q33578_(ibo)-Chigozirim2005-Ak%E1%BB%A5k%E1%BB%A5.wav"
- },
- "n'azụ": {
-  "file": "audio/n-azu-95f0b0.mp3",
-  "author": "Igboanude",
-  "license": "CC BY-SA 4.0",
-  "source": "https://commons.wikimedia.org/wiki/File:LL-Q33578_(ibo)-Igboanude-az%E1%BB%A5.wav"
- },
- "n'elu": {
-  "file": "audio/n-elu-866fdd.mp3",
-  "author": "Juliegwen",
-  "license": "CC BY-SA 4.0",
-  "source": "https://commons.wikimedia.org/wiki/File:LL-Q33578_(ibo)-Juliegwen-%C3%89l%C3%BA.wav"
- },
- "n'etiti": {
-  "file": "audio/n-etiti-9690f6.mp3",
-  "author": "Juliegwen",
-  "license": "CC BY-SA 4.0",
-  "source": "https://commons.wikimedia.org/wiki/File:LL-Q33578_(ibo)-Juliegwen-%C3%89t%C3%ADti.wav"
- },
- "n'ihu": {
-  "file": "audio/n-ihu-0da47b.mp3",
-  "author": "Confidence Obi",
-  "license": "CC BY-SA 4.0",
-  "source": "https://commons.wikimedia.org/wiki/File:LL-Q33578_(ibo)-Confidence_Obi-ihu.wav"
- },
- "n'ime": {
-  "file": "audio/n-ime-f960d5.mp3",
-  "author": "Nachi kim",
-  "license": "CC BY-SA 4.0",
-  "source": "https://commons.wikimedia.org/wiki/File:LL-Q33578_(ibo)-Nachi_kim-im%C4%93.wav"
- },
- "n'okpuru": {
-  "file": "audio/n-okpuru-32853e.mp3",
-  "author": "Lebron jay",
-  "license": "CC BY-SA 4.0",
-  "source": "https://commons.wikimedia.org/wiki/File:LL-Q33578_(ibo)-Lebron_jay-okp%C3%BAr%C3%B9.wav"
  },
  "n'ụtụtụ": {
   "file": "audio/n-ututu-eeee9f.mp3",
@@ -2827,12 +2695,6 @@ window.AUDIO = {
   "author": "Igboanude",
   "license": "CC BY-SA 4.0",
   "source": "https://commons.wikimedia.org/wiki/File:LL-Q33578_(ibo)-Igboanude-nna_di.wav"
- },
- "nna ochie": {
-  "file": "audio/nna-ochie-f6857b-nko.mp3",
-  "author": "Nkọwa okwu / IgboAPI contributors",
-  "license": "CC BY 4.0",
-  "source": "https://huggingface.co/datasets/nkowaokwu/ibo-dict"
  },
  "nne": {
   "file": "audio/nne-665a02.mp3",
@@ -3104,12 +2966,6 @@ window.AUDIO = {
   "license": "CC0",
   "source": "https://commons.wikimedia.org/wiki/File:LL-Q33578_(ibo)-Deventus-Oche.wav"
  },
- "ochenkwago": {
-  "file": "audio/ochenkwago-00b6b2.mp3",
-  "author": "Sayvhior",
-  "license": "CC BY-SA 4.0",
-  "source": "https://commons.wikimedia.org/wiki/File:LL-Q33578_(ibo)-Sayvhior-ndokwasa.wav"
- },
  "ochie": {
   "file": "audio/ochie-48f79b.mp3",
   "author": "Lezechima404",
@@ -3133,12 +2989,6 @@ window.AUDIO = {
   "author": "Aminwa 21",
   "license": "CC BY-SA 4.0",
   "source": "https://commons.wikimedia.org/wiki/File:LL-Q33578_(ibo)-Aminwa_21-Ofe_egusi.wav"
- },
- "ofe nsara": {
-  "file": "audio/ofe-nsara-b406eb.mp3",
-  "author": "King ChristLike",
-  "license": "CC BY-SA 4.0",
-  "source": "https://commons.wikimedia.org/wiki/File:LL-Q33578_(ibo)-King_ChristLike-%C3%B3f%C3%A9_ns%C3%A1l%C3%A1.wav"
  },
  "ofe onugbu": {
   "file": "audio/ofe-onugbu-6f790c.mp3",
@@ -3266,12 +3116,6 @@ window.AUDIO = {
   "license": "CC BY-SA 4.0",
   "source": "https://commons.wikimedia.org/wiki/File:LL-Q33578_(ibo)-Dagentle-onye_isi.wav"
  },
- "onye ugbo": {
-  "file": "audio/onye-ugbo-b17a5f.mp3",
-  "author": "Iwuala chisom",
-  "license": "CC BY-SA 4.0",
-  "source": "https://commons.wikimedia.org/wiki/File:LL-Q33578_(ibo)-Iwuala_chisom-Onye_ubi.wav"
- },
  "onye ọrụ": {
   "file": "audio/onye-oru-f45447.mp3",
   "author": "Akwugo",
@@ -3283,12 +3127,6 @@ window.AUDIO = {
   "author": "Viva33",
   "license": "CC BY-SA 4.0",
   "source": "https://commons.wikimedia.org/wiki/File:LL-Q33578_(ibo)-Viva33-Onye_nk%E1%BB%A5zi.wav"
- },
- "oroghoro": {
-  "file": "audio/oroghoro-9fab6f.mp3",
-  "author": "Mbah Victor Chukwuemerie",
-  "license": "CC BY-SA 4.0",
-  "source": "https://commons.wikimedia.org/wiki/File:LL-Q33578_(ibo)-Mbah_Victor_Chukwuemerie-efu.wav"
  },
  "oroma": {
   "file": "audio/oroma-302d6f.mp3",
@@ -3644,12 +3482,6 @@ window.AUDIO = {
   "license": "CC BY 4.0",
   "source": "https://huggingface.co/datasets/nkowaokwu/ibo-dict"
  },
- "ényí": {
-  "file": "audio/enyi-c80c5c.mp3",
-  "author": "Iwuala chisom",
-  "license": "CC0",
-  "source": "https://commons.wikimedia.org/wiki/File:LL-Q33578_(ibo)-Iwuala_chisom-enyi.wav"
- },
  "ézé": {
   "file": "audio/eze-high-high-tone-nko.mp3",
   "author": "Nkọwa okwu / IgboAPI contributors",
@@ -3661,12 +3493,6 @@ window.AUDIO = {
   "author": "Chizoba Amanambu",
   "license": "CC BY 4.0",
   "source": "https://commons.wikimedia.org/wiki/File:LL-Q33578_(ibo)-Chizoba_Amanambu-%E1%B9%84.wav"
- },
- "Ị bọọla chi?": {
-  "file": "audio/i-boola-chi-27bd61.mp3",
-  "author": "Iwuala chisom",
-  "license": "CC0",
-  "source": "https://commons.wikimedia.org/wiki/File:LL-Q33578_(ibo)-Iwuala_chisom-%E1%BB%8A%CC%80_saala_chi.wav"
  },
  "Ị ga-enye m ego m taa": {
   "file": "audio/i-ga-enye-m-ego-m-taa-22d8a1-nko.mp3",

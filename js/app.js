@@ -72,8 +72,7 @@
     if (!it) return null;
     const words = [it.ig, ...(it.alt || [])];
     for (const w of words) { const a = audioExact[nfc(w)]; if (a && a.source === "parent") return a; }
-    for (const w of words) { const a = audioExact[nfc(w)]; if (a) return a; }
-    return null;
+    return audioExact[nfc(it.ig)] || null; // an alternative answer may be a different spoken word
   }
   // One shared, never-attached Audio element (no native controls bar). Every 🔊 press
   // stops whatever is playing, rewinds to 0 and calls play() synchronously inside the
