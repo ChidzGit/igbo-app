@@ -1968,14 +1968,15 @@
     const plan = () => Object.assign(run, planListen(pool.filter((t) => known.get(t.file) ?? !check.signal.aborted), sec));
     Object.assign(run, { sec, ready: false });
     plan();
-    run.gap = run.deck.length && !pool.some((t) => t.sec === sec) ? "none" : "";
+    const gap = () => !run.deck.length ? "few" : run.deck.some((t) => t.sec === sec) ? "" : sec.id === "greetings" ? "few" : "none"; // the unit's own phrases always come first in a deck
+    run.gap = gap();
     for (let todo; !run.gap && (todo = run.deck.filter((t) => !known.has(t.file))).length; plan()) {
       showListen("start");
-      await Promise.all(todo.map((t) => fetch(t.file, { signal: check.signal }).then((r) => r.ok && r.blob()).then((b) => known.set(t.file, !!b), () => known.set(t.file, false))));
+      await Promise.all(todo.map((t) => fetch(t.file, { signal: check.signal }).then((r) => r.ok && r.blob()).then((b) => known.set(t.file, !!b?.size), () => known.set(t.file, false))));
       if (R !== run || run.check !== check) return;
     }
     clearTimeout(timer);
-    if (!run.deck.length) run.gap = "few";
+    run.gap = gap(); // a unit whose own recordings all failed is not quietly filled from elsewhere
     run.ready = true;
     showListen("start");
   }

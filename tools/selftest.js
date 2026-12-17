@@ -605,4 +605,19 @@ test("listen: when the streak cannot be saved the session still completes and th
   assert.ok(t.page[".copy"].innerHTML.includes("Couldn’t save your streak.")); assert.ok(t.toasts.some((x) => /can't save your progress/.test(x)));
 });
 
-console.log("\nall " + n + " checks passed");
+// Last, because it waits for promises.
+(async () => {
+  const t = stage({}), jobs = t.dbg.units.get("jobs"), greet = t.dbg.units.get("greetings"), pool = t.dbg.listenPool();
+  const open = async (sec, answer) => { t.W.fetch = async (f) => answer(pool.find((p) => p.file === f).sec === sec); if (t.dbg.R) t.dbg.leaveRun(); t.dbg.startListen(sec); while (!t.dbg.R.ready) await new Promise(setImmediate); return t.dbg.R; };
+  const ok = { ok: true, blob: async () => ({ size: 9 }) }, empty = { ok: true, blob: async () => ({ size: 0 }) }, missing = { ok: false };
+  for (const [name, bad] of [["missing", missing], ["empty", empty]]) {
+    assert.strictEqual((await open(jobs, (own) => (own ? bad : ok))).gap, "none", name + ": a unit with no working recording offers Greetings, it is not filled");
+    assert.ok(/No recordings here yet/.test(t.page[".copy"].innerHTML) && /Practise Greetings/.test(t.page.footer.innerHTML));
+    assert.strictEqual((await open(jobs, () => bad)).gap, "few", name + " everywhere");
+    assert.strictEqual((await open(greet, (own) => (own ? bad : ok))).gap, "few", name + ": Greetings cannot offer itself");
+  }
+  let first = true; const R = await open(greet, () => (first ? ((first = false), empty) : ok));
+  assert.strictEqual(R.gap, ""); assert.ok(R.deck.length >= 6 && R.deck.every((x) => x.sec === greet));
+  n++; console.log("ok  listen: an empty recording counts as missing, and a unit without working recordings says so");
+  console.log("\nall " + n + " checks passed");
+})();
