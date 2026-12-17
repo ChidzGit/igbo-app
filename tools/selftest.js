@@ -520,6 +520,28 @@ test("a carried extra sentence waits,and stays saved, until its words are shown"
   assert.ok(t.dbg.buildLevel(les.id, "recap").some((e) => e.prev && e.item.ig === it.ig), "asked once every word is shown");
 });
 
+// What was right earlier in the same run does not make a sentence ready for typing.
+test("a run does not ask to type a sentence first answered right within it", () => {
+  const t = load({}), { dbg } = t, it = t.C.sections.flatMap((s) => s.lessons).filter((l) => l.type !== "letters" && !isRead(l)).flatMap((l) => l.items).find((x) => long3(x) && x.ig.split(/\s+/).length <= 6 && !x.ig.includes("…"));
+  it.ig.split(/\s+/).forEach((w) => items.filter((x) => dbg.strictKey(x.ig) === dbg.strictKey(w)).forEach((x) => dbg.grade(x.ig, true)));
+  const L = lessons.find((l) => l.items.some((x) => x.ig === it.ig)), types = () => { const s = new Set(); for (let k = 0; k < 200; k++) s.add(dbg.altType({ type: "mc-ig2en", item: it })); return s; };
+  dbg.S.words[it.ig] = { s: 0, seen: 0, wrong: 0, due: "2026-01-01" };
+  t.C.sections.flatMap((s) => s.lessons).flatMap((l) => l.items).filter((x) => x.ig.split(/\s+/).length <= 2).forEach((x) => { dbg.S.words[x.ig] ||= { s: 1, seen: 1, wrong: 0, due: "2026-01-01" }; });
+  dbg.startLevel(L.id, "meet"); dbg.grade(it.ig, true);
+  assert.ok(!types().has("type"), "typed in the run that taught it");
+  dbg.finishRun(); dbg.startLevel(L.id, "meet");
+  assert.ok(types().has("type"), "may be typed in a later run");
+});
+
+test("a miss saved by another tab is kept when this tab finishes the same level; a key no lesson holds is dropped", () => {
+  const L = lessons.find((l) => l.type !== "letters" && !isRead(l)), shared = {}, A = load(null, null, { sharedLs: shared }), B = load(null, null, { sharedLs: shared });
+  A.dbg.startLevel(L.id, "meet"); B.dbg.startLevel(L.id, "meet");
+  A.dbg.R.missed.set(L.items[0].ig, A.dbg.findLesson(L.id).les.items[0]); A.dbg.finishRun();
+  A.dbg.save(() => { A.dbg.S.levels[L.id].carry.push("no such word"); });
+  B.dbg.finishRun();
+  assert.deepStrictEqual(JSON.parse(shared[KEY]).levels[L.id].carry, [L.items[0].ig]);
+});
+
 test("daily test, practice, review and repeats show a sentence before asking it, if an old save never met it", () => {
   const t = load({}), S = t.dbg.S; lessons.forEach((l) => { S.completed[l.id] = { times: 1, best: 80, date: "2026-11-01" }; });
   let cards = 0;

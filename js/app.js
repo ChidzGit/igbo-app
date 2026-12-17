@@ -623,7 +623,7 @@
     // Typing a whole sentence takes both: 2/3 of the words and a right answer before this level.
     k.fits = (type, it, les, extra) => {
       if (!isSent(it)) return true;
-      const share = k.cover(it, extra).share, right = S.words[it._key]?.s >= 1;
+      const share = k.cover(it, extra).share, right = R?.right ? R.right.has(it._key) : S.words[it._key]?.s >= 1;
       if (type === "type" && !(right && share >= 2 / 3)) return false;
       if (!les.items.includes(it) || !shown.has(it._key)) return share === 1;
       return !BUILDS.has(type) || right || share >= 2 / 3;
@@ -992,7 +992,7 @@
     }
     document.body.classList.remove("results");
     R = Object.assign({ i: 0, correct: 0, wrong: 0, answered: 0, failed: [], reviewDone: false, carryOk: new Set(), start: Date.now(), firstTry: {}, missed: new Map(), maxPct: 0 }, opts);
-    if (R.level) R.carryIn = new Set(((S.levels[R.lessonId] || {}).carry) || []);
+    R.right = new Set(Object.keys(S.words).filter((k) => S.words[k].s >= 1)); // right before this run
     document.body.classList.add("in-lesson");
     renderStep();
   }
@@ -1439,7 +1439,7 @@
       rec.r[r.level] = { acc, best: Math.max(acc, old.best || 0), n: (old.n || 0) + 1, date: today() };
       // carry: this level's misses + earlier carried items not yet answered right (a level asks 3; the rest wait, so none is dropped)
       const mine = [...r.missed.keys()].filter((k) => itemIndex[k] && itemIndex[k].lesson === les);
-      rec.carry = [...new Set([...mine, ...[...(r.carryIn || [])].filter((k) => !r.carryOk.has(k))])];
+      rec.carry = [...new Set([...mine, ...(rec.carry || []).filter((k) => itemIndex[k] && !r.carryOk.has(k))])]; // rec is read now: another tab may have added to it
       const prog = nodeProgress(les);
       if (prog.complete) {
         const first = !S.completed[les.id], nx = fx.sec.lessons[fx.li + 1];
