@@ -38,6 +38,7 @@ Progress is saved in your browser. Use **More → Export progress** to back it u
 | `tools/fetch_audio.py` | Matches curriculum words to Lingua Libre recordings and downloads them to `audio/` + `data/audio.js`. Re-run (`python -I tools/fetch_audio.py`) after adding words. Merge-only: keeps clips from other sources. |
 | `tools/fetch_audio_igboapi.py` | Fills remaining gaps from the Nkọwa okwu / IgboAPI Hugging Face dataset (gated; `hf auth login` once). Run after `fetch_audio.py`. Merge-only. |
 | `tools/add_parent_audio.py` | Adds family recordings from `audio/parent/` (see the README there) to `data/audio.js`; they always win over other clips. Files pushed to GitHub are public. |
+| `tools/even_audio.py` | Evens out the volume of the clips in `audio/` without re-encoding them. Run with `--write` after adding clips, then rename `AUDIO_CACHE` in `sw.js`. Never touches family recordings. |
 | `audio/`, `data/audio.js` | Native-speaker clips and their credits (generated). |
 | `index.html`, `css/`, `js/` | The app itself. |
 
