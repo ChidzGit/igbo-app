@@ -472,6 +472,16 @@ test("listen: only confirmed phrases with their own exact recording, no letters 
   assert.ok(!twin.dbg.listenPool().some((p) => p.key === it._key));
 });
 
+test("listen: no unit asks for a phrase whose English already holds the Igbo", () => {
+  const bare = (s) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().split(/[^\p{L}]+/u).filter(Boolean).join(" ");
+  const told = (en, words) => words.some((w) => ` ${bare(en)} `.includes(` ${bare(w)} `)), pool = dbg.listenPool();
+  pool.forEach((p) => { const it = items.find((i) => i._key === p.key); assert.ok(!told(p.en, [p.ig, it.ig, ...(it.alt || [])]), p.ig + ": " + p.en); });
+  assert.ok(items.some((i) => i.ig === "Enugu") && !pool.some((p) => p.ig === "Enugu" || p.ig === "Onitsha"));
+  const t = load({}), it = t.dbg.items().find((i) => i._key === pool[0].key), kept = () => t.dbg.listenPool().some((p) => p.key === it._key);
+  it.alt = ["Ụ̀zọ́ ọma"]; it.en = "(uzo-oma) a name"; assert.ok(!kept(), "an alternative spelling, without its marks, counts");
+  it.en = "uzo omaha"; assert.ok(kept(), "only whole words count");
+});
+
 test("listen: a deck never repeats a phrase, a tone twin or a meaning, and every unit gets one", () => {
   const pool = dbg.listenPool();
   [...dbg.units.values()].forEach((sec) => {

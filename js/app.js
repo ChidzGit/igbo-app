@@ -1909,12 +1909,14 @@
     failed: ["Sound unavailable", "Check your connection and try this turn again."]
   };
 
-  // Confirmed path phrases with a real recording, under the spelling that was recorded.
+  // Confirmed path phrases with a real recording, under the spelling that was recorded. Not those whose English holds the Igbo: recall would show the answer.
   function listenPool() {
+    const bare = (s) => plain(String(s).replace(/[^\p{L}\p{M}]+/gu, " "));
+    const told = (it) => [it.ig, ...(it.alt || [])].some((w) => inWords(bare(it.en), bare(w)));
     return shuffle(path.flatMap((sec) => sec.lessons.filter((l) => l.type !== "letters").flatMap((l) => l.items))).flatMap((it) => {
       const clip = !it.unsure && audioFor(it);
       const ig = clip && [it.ig, ...(it.alt || [])].find((w) => audioExact[nfc(w)] === clip);
-      return !clip || /…|\.\.\./.test(it.ig + ig + it.en) ? [] : [{ key: it._key, ig, en: it.en, file: clip.file, sec: it._ctx.sec }];
+      return !clip || /…|\.\.\./.test(it.ig + ig + it.en) || told(it) ? [] : [{ key: it._key, ig, en: it.en, file: clip.file, sec: it._ctx.sec }];
     });
   }
   // Five phrases to practise and three to revisit, or six in all when there is little to revisit. Empty when even six are not there.
