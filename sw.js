@@ -8,8 +8,9 @@
    Google Fonts (fonts.googleapis.com CSS + fonts.gstatic.com files) are
    stale-while-revalidate in their own runtime cache, so Nunito / Noto Sans
    keep working offline after the first online visit. */
-const CACHE_VERSION = "v16"; // Match local CSS and JS query strings in index.html.
-const AUDIO_CACHE = "mmuta-igbo-audio";
+const CACHE_VERSION = "v17"; // Match local CSS and JS query strings in index.html.
+const AUDIO_CACHE = "mmuta-igbo-audio-2"; // Rename when clips in audio/ change, so saved copies are replaced.
+const OLD_AUDIO_CACHE = "mmuta-igbo-audio"; // The name before that: still plays offline until each new copy arrives.
 const FONT_CACHE = "mmuta-igbo-fonts";
 const FONT_HOSTS = ["fonts.googleapis.com", "fonts.gstatic.com"];
 const CACHE = "mmuta-igbo-" + CACHE_VERSION;
@@ -45,7 +46,7 @@ self.addEventListener("install", (e) => {
 self.addEventListener("activate", (e) => {
   e.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k.startsWith("mmuta-igbo-") && k !== CACHE && k !== AUDIO_CACHE && k !== FONT_CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith("mmuta-igbo-") && k !== CACHE && k !== AUDIO_CACHE && k !== OLD_AUDIO_CACHE && k !== FONT_CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -68,10 +69,15 @@ async function audioFirst(req) {
   const key = new Request(new URL(req.url).pathname);
   let hit = await cache.match(key);
   if (!hit) {
-    const res = await fetch(key);
-    if (!res || !res.ok || res.status !== 200) return res;
-    await cache.put(key, res.clone());
-    hit = await cache.match(key);
+    const res = await fetch(key, { cache: "no-cache" }).catch(() => null); // this copy is kept for good, so never a stale one
+    if (res && res.status === 200) {
+      await cache.put(key, res.clone());
+      hit = await cache.match(key);
+      await caches.open(OLD_AUDIO_CACHE).then((c) => c.delete(key));
+    } else {
+      hit = await caches.match(key, { cacheName: OLD_AUDIO_CACHE });
+      if (!hit) return res || Response.error();
+    }
   }
   const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.get("range") || "");
   if (!range) return hit;
