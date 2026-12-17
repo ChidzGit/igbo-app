@@ -21,12 +21,14 @@ function load(stored, sentences, opts) {
       };
       if (k === "addEventListener") return (ev, fn) => { (listeners["doc:" + ev] = listeners["doc:" + ev] || []).push(fn); };
       if (k === "hidden") return false;
+      if (k === "getElementById" && opts.app) return (id) => (id === "app" ? opts.app : stub);
+      if (k === "baseURI") return "https://example.org/";
       return stub[k];
     }
   });
   const w = {
     history: { state: null, pushState(s) { this.state = s; }, replaceState(s) { this.state = s; } },
-    document: docStub, navigator: {}, console, URL, setTimeout: () => 0, Audio: function () { return stub; }, matchMedia: () => ({ matches: false }),
+    document: docStub, navigator: {}, console, URL, setTimeout: () => 0, clearTimeout() {}, Audio: function () { return stub; }, matchMedia: () => ({ matches: false }),
     getComputedStyle: () => ({ getPropertyValue: () => "250" }), location: { hash: "", hostname: "localhost" },
     localStorage: {
       getItem: (k) => (k in ls ? ls[k] : null),
@@ -34,6 +36,7 @@ function load(stored, sentences, opts) {
       removeItem: (k) => { delete ls[k]; }
     }
   };
+  if (opts.env) Object.assign(w, opts.env);
   if (opts.now) {
     const RealDate = Date, fixed = new RealDate(opts.now).valueOf();
     w.Date = class FakeDate extends RealDate {
@@ -48,6 +51,37 @@ function load(stored, sentences, opts) {
   vm.runInContext(read("js/app.js"), w, { filename: "js/app.js" });
   const emit = (ev, e) => (listeners[ev] || []).forEach((fn) => fn(e));
   return { dbg: w.__mmutaDebug, C: w.CURRICULUM, ls, W: w, toasts, emit };
+}
+
+// A clock, an audio element and a page that the Listen and speak checks drive by hand. Every clip lasts 1 second.
+function stage(stored, opts) {
+  let now = 0, id = 0;
+  const timers = new Map(), log = [], audio = {}, page = {};
+  const node = (key) => page[key] || (page[key] = { innerHTML: "", textContent: "", dataset: {}, style: {}, isConnected: true, setAttribute() {}, insertAdjacentHTML() {}, focus() {}, classList: { add() {}, remove() {} },
+    querySelector: (q) => (q === "footer input" ? null : node(q)), querySelectorAll: () => [] });
+  const setTimeout = (fn, ms) => { timers.set(++id, { fn, at: now + (ms || 0) }); return id; };
+  const clearTimeout = (t) => { timers.delete(t); };
+  const player = { paused: true, ended: false, src: "", currentTime: 0, setAttribute() {}, removeAttribute() { this.src = ""; }, load() {}, on: {},
+    addEventListener(e, f) { this.on[e] = f; },
+    play() { this.paused = this.ended = false; log.push({ at: now, play: this.src }); if (audio.block) return { catch: (f) => f({ name: "NotAllowedError" }) }; clearTimeout(this.t); if (!audio.hang) this.t = setTimeout(() => this.finish(), 1000); },
+    pause() { clearTimeout(this.t); this.paused = true; },
+    finish() { this.paused = this.ended = true; this.on.ended(); } };
+  const env = { setTimeout, clearTimeout, performance: { now: () => now }, Audio: function () { return player; }, AbortController,
+    history: { state: null, pushState(s) { this.state = s; }, replaceState(s) { this.state = s; }, back() {} } };
+  const t = load(stored, null, Object.assign({ env, app: node("app") }, opts));
+  const run = (ms) => { // run the timers that fall due in the next ms
+    for (const end = now + ms; ;) {
+      const next = [...timers].sort((a, b) => a[1].at - b[1].at)[0];
+      if (!next || next[1].at > end) { now = end; return; }
+      now = next[1].at; timers.delete(next[0]); next[1].fn();
+    }
+  };
+  const begin = (sec, plan) => { // skip the recording check: it needs the network
+    t.W.fetch = () => new Promise(() => {});
+    t.dbg.startListen(sec); Object.assign(t.dbg.R, plan || {}, { ready: true }); run(1000); tap("begin");
+  };
+  const tap = (act) => t.dbg.listenAct({ target: { closest: () => ({ dataset: { act } }) } });
+  return Object.assign(t, { run, begin, tap, log, audio, player, page, timers, now: () => now });
 }
 const KEY = "mmuta-igbo-v1", BACKUP = KEY + "-backup", CORRUPT = KEY + "-corrupt";
 const json = (v) => JSON.parse(JSON.stringify(v)); // vm objects -> plain objects, so deepStrictEqual works across realms
@@ -411,4 +445,16 @@ test("dialogue True/false: built from the dialogue's own lines, one true and one
   assert.deepStrictEqual(json(dbg.dlgTf(d, lines.map((l) => Object.assign({}, l, { who: "A" })))), []); // one speaker: no question
 });
 
+// ── Listen and speak ──
+
+test("listen: clip callbacks of a stopped or replaced clip are ignored; blocked, stalled and paused clips are reported", () => {
+  const t = stage({}), got = [], on = (n) => ({ ended: () => got.push(n + " ended"), failed: () => got.push(n + " failed"), paused: () => got.push(n + " paused") });
+  t.dbg.playClip("a.mp3", null, false, on("a")); t.run(500); t.dbg.playClip("a.mp3", null, false, on("b"));
+  t.player.on.ended(); assert.deepStrictEqual(got, [], "a late ended event from before the restart"); t.run(1000); assert.deepStrictEqual(got, ["b ended"]);
+  t.dbg.playClip("c.mp3", null, false, on("c")); t.dbg.stopAudio(); t.player.finish(); t.player.on.error(); t.player.on.pause(); t.run(20000); assert.strictEqual(got.length, 1);
+  t.dbg.playClip("d.mp3", null, false, on("d")); t.player.pause(); t.player.on.pause(); assert.strictEqual(got.pop(), "d paused");
+  t.audio.hang = true; t.dbg.playClip("e.mp3", null, false, on("e")); t.run(11000); t.player.on.timeupdate(); t.run(11900); assert.strictEqual(got.length, 1); t.run(100); assert.strictEqual(got.pop(), "e failed");
+  t.audio.block = true; t.dbg.playClip("f.mp3", null, false, on("f")); assert.strictEqual(got.pop(), "f failed");
+  assert.strictEqual(t.toasts.length, 0); t.dbg.playClip("g.mp3"); assert.deepStrictEqual(t.toasts, ["Could not play this sound."]); // ordinary buttons as before
+});
 console.log("\nall " + n + " checks passed");

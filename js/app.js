@@ -78,11 +78,18 @@
   // One shared, never-attached Audio element (no native controls bar). Every 🔊 press
   // stops whatever is playing, rewinds to 0 and calls play() synchronously inside the
   // click handler, which is what iOS Safari needs to allow playback.
-  let player = null, playingBtn = null, playToken = 0, playFail = null;
+  let player = null, playingBtn = null, playToken = 0, playFail = null, hooks = null, stallTimer = null;
+  const STALL_MS = 12000; // with hooks: give up after this long without playback progress
+  function dropHooks() { hooks = null; clearTimeout(stallTimer); }
+  function watchStall() {
+    clearTimeout(stallTimer);
+    const token = playToken;
+    stallTimer = setTimeout(() => { player.removeAttribute("src"); handleAudioFail(token); }, STALL_MS); // without src the next try loads afresh
+  }
   function clearPlaying() { if (playingBtn) playingBtn.classList.remove("is-playing"); playingBtn = null; }
   function handleAudioFail(token) {
     if (token !== playToken) return;
-    const cb = playFail; playFail = null;
+    const cb = playFail; playFail = null; dropHooks();
     clearPlaying();
     if (cb) cb();
   }
@@ -93,19 +100,29 @@
     player.controls = false;
     player.setAttribute("playsinline", "");
     player.setAttribute("webkit-playsinline", "");
-    player.addEventListener("ended", () => { playFail = null; clearPlaying(); });
+    player.addEventListener("ended", () => {
+      if (hooks && !player.ended) return; // late event from before a restart
+      const cb = hooks?.ended; playFail = null; dropHooks();
+      clearPlaying();
+      cb?.();
+    });
+    player.addEventListener("pause", () => { if (hooks && player.paused && !player.ended) hooks.paused(); });
+    player.addEventListener("timeupdate", () => { if (hooks) watchStall(); });
     player.addEventListener("error", () => handleAudioFail(playToken));
     return player;
   }
-  function stopAudio() { playToken++; playFail = null; if (player) { try { player.pause(); } catch (e) {} } clearPlaying(); }
-  function playClip(file, btn, auto) {
+  function stopAudio() { playToken++; playFail = null; dropHooks(); if (player) { try { player.pause(); } catch (e) {} } clearPlaying(); }
+  // Optional on = { ended, failed, paused }: called for this clip only, never after stopAudio or another playClip.
+  function playClip(file, btn, auto, on) {
     const p = getPlayer();
     try { p.pause(); } catch (e) {}
     clearPlaying();
     const url = new URL(file, document.baseURI).href;
     const token = ++playToken;
     playingBtn = btn || null;
-    playFail = () => {
+    dropHooks();
+    if (on) { hooks = on; watchStall(); }
+    playFail = on ? on.failed : () => {
       const cur = R && !R.state.answered && R.queue[R.i];
       if (cur && cur.type === "mc-lhear" && !cur.noAudio) {
         toast("Could not play this sound.");
@@ -122,7 +139,8 @@
     // Autoplay blocked or interrupted by another clip: just drop the playing state.
     if (pr && pr.catch) pr.catch((err) => {
       if (token !== playToken) return;
-      if (err && (err.name === "AbortError" || (auto && err.name === "NotAllowedError"))) { playFail = null; clearPlaying(); return; }
+      if (on && err?.name === "AbortError") return; // the pause event or the stall timer reports it
+      if (!on && err && (err.name === "AbortError" || (auto && err.name === "NotAllowedError"))) { playFail = null; clearPlaying(); return; }
       handleAudioFail(token);
     });
   }
@@ -2198,6 +2216,6 @@
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden && syncFromStorage()) onExternalSync();
   });
-  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { nextSkill, okState, typedGrade, grade, save, liveStreak, markActive, finishRun, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx, dlgTf, plain, enOverlap, numVal });
+  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { playClip, stopAudio, nextSkill, okState, typedGrade, grade, save, liveStreak, markActive, finishRun, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx, dlgTf, plain, enOverlap, numVal });
   renderRoute();
 })();
