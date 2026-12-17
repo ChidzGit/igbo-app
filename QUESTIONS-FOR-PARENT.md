@@ -727,3 +727,11 @@ These practice sentences were generated from words the learner has already been 
 | R95 | Computers, photos and sending (tech-phone) | Enwere m kọmputa = I have a computer · Nna m zụtara kọmputa = My father bought a computer | |
 | R96 | Radio and film (media-film) | Ana m anụ redio n'abalị = I listen to the radio at night · Enwere m igwe onyonyo = I have a television | |
 | R97 | Hair and grooming words (groom-words) | Nna m bụ ọkpụisi = My father is a barber · Achọrọ m ncha = I want soap | |
+
+## S. Sound (Dec 2026)
+
+| # | Question | Your answer |
+|---|---|---|
+| S1 | Play the sound for **enyi** (friend) in the app. Is the speaker saying friend, or elephant? The recording has no tone marks to tell us. | |
+| S2 | These words lost their sound because the recording we had says something else (for example the one for oroghoro says efu). Could you record them? Achọrọ m inye ya akwụkwọ ya. · Afọ · Anọ m na mwute · Bata n'ime ụlọ · Biko, belata ọnụ ya · Ka ọmesịa · M gara ahịa · Olee ebe ị na-aga? · Onye ka ị bụ? · Yiri uwe gị ọsọọsọ · Yoruba · akwandina · chefu · imụlọ · mgbaji · n'akụkụ · n'azụ · n'elu · n'etiti · n'ihu · n'ime · n'okpuru · nna ochie · ochenkwago · ofe nsara · onye ugbo · oroghoro · ényí · Ị bọọla chi? | |
+| S3 | The recording we had for Ị bọọla chi? says **Ị saala chi?** Which one does our family say? | |
