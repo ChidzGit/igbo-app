@@ -21,12 +21,14 @@ function load(stored, sentences, opts) {
       };
       if (k === "addEventListener") return (ev, fn) => { (listeners["doc:" + ev] = listeners["doc:" + ev] || []).push(fn); };
       if (k === "hidden") return false;
+      if (k === "getElementById" && opts.app) return (id) => (id === "app" ? opts.app : stub);
+      if (k === "baseURI") return "https://example.org/";
       return stub[k];
     }
   });
   const w = {
     history: { state: null, pushState(s) { this.state = s; }, replaceState(s) { this.state = s; } },
-    document: docStub, navigator: {}, console, URL, setTimeout: () => 0, Audio: function () { return stub; }, matchMedia: () => ({ matches: false }),
+    document: docStub, navigator: {}, console, URL, setTimeout: () => 0, clearTimeout() {}, Audio: function () { return stub; }, matchMedia: () => ({ matches: false }),
     getComputedStyle: () => ({ getPropertyValue: () => "250" }), location: { hash: "", hostname: "localhost" },
     localStorage: {
       getItem: (k) => (k in ls ? ls[k] : null),
@@ -34,6 +36,7 @@ function load(stored, sentences, opts) {
       removeItem: (k) => { delete ls[k]; }
     }
   };
+  if (opts.env) Object.assign(w, opts.env);
   if (opts.now) {
     const RealDate = Date, fixed = new RealDate(opts.now).valueOf();
     w.Date = class FakeDate extends RealDate {
@@ -48,6 +51,37 @@ function load(stored, sentences, opts) {
   vm.runInContext(read("js/app.js"), w, { filename: "js/app.js" });
   const emit = (ev, e) => (listeners[ev] || []).forEach((fn) => fn(e));
   return { dbg: w.__mmutaDebug, C: w.CURRICULUM, ls, W: w, toasts, emit };
+}
+
+// A clock, an audio element and a page that the Listen and speak checks drive by hand. Every clip lasts 1 second.
+function stage(stored, opts) {
+  let now = 0, id = 0;
+  const timers = new Map(), log = [], audio = {}, page = {};
+  const node = (key) => page[key] || (page[key] = { innerHTML: "", textContent: "", dataset: {}, style: {}, isConnected: true, setAttribute() {}, insertAdjacentHTML() {}, focus() {}, classList: { add() {}, remove() {} },
+    querySelector: (q) => (q === "footer input" ? null : node(q)), querySelectorAll: () => [] });
+  const setTimeout = (fn, ms) => { timers.set(++id, { fn, at: now + (ms || 0) }); return id; };
+  const clearTimeout = (t) => { timers.delete(t); };
+  const player = { paused: true, ended: false, src: "", currentTime: 0, setAttribute() {}, removeAttribute() { this.src = ""; }, load() {}, on: {},
+    addEventListener(e, f) { this.on[e] = f; },
+    play() { this.paused = this.ended = false; log.push({ at: now, play: this.src }); if (audio.block) return { catch: (f) => f({ name: "NotAllowedError" }) }; clearTimeout(this.t); if (!audio.hang) this.t = setTimeout(() => this.finish(), 1000); },
+    pause() { clearTimeout(this.t); this.paused = true; },
+    finish() { this.paused = this.ended = true; this.on.ended(); } };
+  const env = { setTimeout, clearTimeout, performance: { now: () => now }, Audio: function () { return player; }, AbortController,
+    history: { state: null, pushState(s) { this.state = s; }, replaceState(s) { this.state = s; }, back() {} } };
+  const t = load(stored, null, Object.assign({ env, app: node("app") }, opts));
+  const run = (ms) => { // run the timers that fall due in the next ms
+    for (const end = now + ms; ;) {
+      const next = [...timers].sort((a, b) => a[1].at - b[1].at)[0];
+      if (!next || next[1].at > end) { now = end; return; }
+      now = next[1].at; timers.delete(next[0]); next[1].fn();
+    }
+  };
+  const begin = (sec, plan) => { // skip the recording check: it needs the network
+    t.W.fetch = () => new Promise(() => {});
+    t.dbg.startListen(sec); Object.assign(t.dbg.R, plan || {}, { ready: true }); run(1000); tap("begin");
+  };
+  const tap = (act) => t.dbg.listenAct({ target: { closest: () => ({ dataset: { act } }) } });
+  return Object.assign(t, { run, begin, tap, log, audio, player, page, timers, now: () => now });
 }
 const KEY = "mmuta-igbo-v1", BACKUP = KEY + "-backup", CORRUPT = KEY + "-corrupt";
 const json = (v) => JSON.parse(JSON.stringify(v)); // vm objects -> plain objects, so deepStrictEqual works across realms
@@ -428,4 +462,170 @@ test("dialogue True/false: built from the dialogue's own lines, one true and one
   assert.deepStrictEqual(json(dbg.dlgTf(d, lines.map((l) => Object.assign({}, l, { who: "A" })))), []); // one speaker: no question
 });
 
-console.log("\nall " + n + " checks passed");
+// ── Listen and speak ──
+const phrase = (ig, sec, en) => ({ key: ig, ig, en: en || "meaning of " + ig, file: "audio/" + ig + ".mp3", sec });
+const runListen = (t, sec) => { t.begin(sec); const R = t.dbg.R; for (let k = 0; k < 5000 && R.phase !== "finished"; k++) t.run(500); assert.strictEqual(R.phase, "finished"); return R; };
+
+test("listen: only confirmed phrases with their own exact recording, no letters or gaps", () => {
+  const pool = dbg.listenPool(), A = base.W.AUDIO, files = new Map(Object.keys(A).map((k) => [k.normalize("NFC"), A[k].file]));
+  assert.ok(pool.length);
+  pool.forEach((p) => {
+    const it = items.find((i) => i._key === p.key);
+    assert.ok(!it.unsure && it._ctx.les.type !== "letters" && !/…|\.\.\./.test(it.ig + p.ig + p.en), p.ig);
+    assert.ok([it.ig, ...(it.alt || [])].includes(p.ig));
+    assert.strictEqual(files.get(p.ig.normalize("NFC")), p.file, "the clip is the one recorded for this exact spelling"); // tones included
+  });
+  const twin = load({}), it = twin.dbg.listenPool().map((p) => twin.dbg.items().find((i) => i._key === p.key)).find((i) => !(i.alt || []).length);
+  it.ig = it.ig.normalize("NFD").replace(/([aeiou])/, "$1\u0300\u0301"); // another tone has no recording
+  assert.ok(!twin.dbg.listenPool().some((p) => p.key === it._key));
+});
+
+test("listen: no unit asks for a phrase whose English already holds the Igbo", () => {
+  const bare = (s) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().split(/[^\p{L}]+/u).filter(Boolean).join(" ");
+  const told = (en, words) => words.some((w) => ` ${bare(en)} `.includes(` ${bare(w)} `)), pool = dbg.listenPool();
+  pool.forEach((p) => { const it = items.find((i) => i._key === p.key); assert.ok(!told(p.en, [p.ig, it.ig, ...(it.alt || [])]), p.ig + ": " + p.en); });
+  assert.ok(items.some((i) => i.ig === "Enugu") && !pool.some((p) => p.ig === "Enugu" || p.ig === "Onitsha"));
+  const t = load({}), some = pool.find((p) => p.sec.id === "greetings" && p.ig === p.key), it = t.dbg.items().find((i) => i._key === some.key), kept = () => t.dbg.listenPool().some((p) => p.key === it._key);
+  it.alt = ["Ụ̀zọ́ ọma"]; it.en = "(uzo-oma) a name"; assert.ok(!kept(), "an alternative spelling, without its marks, counts");
+  it.en = "uzo omaha"; assert.ok(kept(), "only whole words count");
+});
+
+test("listen: a deck never repeats a phrase, a tone twin or a meaning, and every unit gets one", () => {
+  const pool = dbg.listenPool();
+  [...dbg.units.values()].forEach((sec) => {
+    const p = dbg.planListen(pool, sec);
+    assert.strictEqual(p.deck.length, p.practise + p.revisit);
+    assert.strictEqual(new Set(p.deck.map((x) => dbg.strictKey(x.ig))).size, p.deck.length);
+    assert.strictEqual(new Set(p.deck.map((x) => x.en.toLowerCase())).size, p.deck.length);
+    assert.ok([6, 8].includes(p.deck.length));
+  });
+  const U = [...dbg.units.values()], twins = ["isi", "ísì", "a", "b", "c", "d", "e"].map((x) => phrase(x, U[0]));
+  assert.strictEqual(json(dbg.planListen(twins, U[0]).deck.map((x) => dbg.strictKey(x.ig))).filter((x) => x === "isi").length, 1);
+});
+
+test("listen: new, due and strong words take the right places; small units are topped up and say so", () => {
+  const t = load({}), U = [...t.dbg.units.values()], greet = t.dbg.units.get("greetings"), S = t.dbg.S, deck = (pool, sec) => t.dbg.planListen(pool, sec);
+  const many = (pre, n, sec) => Array.from({ length: n }, (_, k) => phrase(pre + "bcdefghklmnop"[k], sec)), sec = U[4];
+  let p = deck(many("a", 10, sec), sec); // brand new: nothing to revisit
+  assert.deepStrictEqual([p.practise, p.revisit, p.mix, p.queue.length], [6, 0, "", 26]);
+  const w = (s, due) => ({ s, seen: 1, wrong: 0, due });
+  const pool = many("a", 10, sec); S.words[pool[0].key] = w(1, "2000-01-01"); pool.slice(1, 5).forEach((x) => { S.words[x.key] = w(5, "2999-01-01"); });
+  p = deck(pool, sec);
+  assert.strictEqual(p.deck[0].key, pool[0].key, "due and weak first");
+  assert.ok(p.deck.slice(1, 5).every((x) => !S.words[x.key]), "then unseen");
+  assert.deepStrictEqual([p.practise, p.revisit, p.queue.length], [5, 3, 29]);
+  const far = many("i", 1, U[9]); S.words[far[0].key] = w(4, "2000-01-01");
+  assert.strictEqual(deck(pool.concat(far), sec).deck[5].key, far[0].key, "a due word from another unit comes before local words that are not due");
+  delete S.words[far[0].key];
+  p = deck(many("u", 2, sec).concat(many("e", 6, greet)), sec);
+  assert.strictEqual(p.mix, "Includes Greetings"); assert.strictEqual(p.deck.filter((x) => x.sec === sec).length, 2);
+  p = deck(many("u", 2, sec).concat(many("e", 2, greet), many("o", 4, U[9])), sec);
+  assert.strictEqual(p.mix, "Includes other units"); assert.strictEqual(p.deck.filter((x) => x.sec === greet).length, 2);
+  assert.strictEqual(deck(many("u", 5, sec), sec).deck.length, 0, "fewer than six in the whole town: no session");
+  const two = many("y", 8, sec); S.words[two[6].key] = S.words[two[7].key] = w(5, "2999-01-01");
+  p = deck(two, sec);
+  assert.deepStrictEqual([p.practise, p.revisit], [4, 2]);
+  assert.ok(p.queue.filter((x) => S.words[x.key]).every((x) => !x.hear), "revisited phrases start with recall");
+});
+
+test("listen: turns of a phrase come further and further apart", () => {
+  const sec = [...dbg.units.values()][0], t = load({}), eight = "abcdefgh".split("").map((x) => phrase(x, sec));
+  const short = t.dbg.planListen(eight, sec); "fgh".split("").forEach((x) => { t.dbg.S.words[x] = { s: 5, due: "2999-01-01" }; });
+  const full = t.dbg.planListen(eight, sec);
+  assert.strictEqual(full.queue.filter((x) => !x.hear).length, 24); assert.strictEqual(short.queue.filter((x) => !x.hear).length, 20);
+  [full, short].forEach((p) => p.deck.forEach((d) => {
+    const at = p.queue.flatMap((q, i) => (q.key === d.key ? [i] : [])), gaps = at.slice(1).map((x, i) => x - at[i]);
+    assert.ok(gaps.length >= 2 && gaps.every((g, i) => !i || g > gaps[i - 1]), d.key + ": " + gaps);
+    assert.strictEqual(p.queue[at[0]].hear, p.deck.indexOf(d) < p.practise);
+  }));
+});
+
+test("listen: model, silence and answer follow in order with the set pauses, and recall never shows the answer", () => {
+  const t = stage({}); t.begin(t.dbg.units.get("greetings"));
+  const R = t.dbg.R, w = (i) => R.queue[i].ig.split(/\s+/).length - 1;
+  const start = t.now(), seen = [];
+  assert.strictEqual(R.phase, "hear"); assert.strictEqual(t.log.length, 1, "the first clip starts inside the tap");
+  for (let last = "", k = 0; k < 400 && R.i < 4; k++) { const now = R.i + R.phase; if (now !== last) { seen.push([R.i, R.phase, t.now() - start]); last = now; } if (R.phase === "recall") Object.values(t.page).forEach((x) => assert.ok(!(x.innerHTML + x.textContent).includes(R.queue[R.i].ig))); t.run(100); }
+  const echo = (i) => 3500 + 500 * w(i), hear = (i) => 3200 + echo(i), third = hear(0) + hear(1), ask = 5500 + 1000 * w(2) + 1500; // six phrases: 1.5 s more
+  assert.deepStrictEqual(seen.slice(0, 7), [[0, "hear", 0], [0, "repeat", 3200], [1, "hear", hear(0)], [1, "repeat", hear(0) + 3200], [2, "recall", third], [2, "reveal", third + ask], [2, "repeat", third + ask + 1000]]);
+});
+
+test("listen: More time adds five seconds once, Hear answer and Pause leave nothing running", () => {
+  const t = stage({}); t.begin(t.dbg.units.get("greetings")); const R = t.dbg.R;
+  while (R.phase !== "recall") t.run(100);
+  const ask = R.wait.until - t.now(); t.tap("more"); t.tap("more");
+  assert.strictEqual(R.wait.until - t.now(), ask + 5000);
+  t.run(ask + 4900); assert.strictEqual(R.phase, "recall"); t.run(100); assert.strictEqual(R.phase, "reveal");
+  t.tap("more"); t.run(1000); assert.strictEqual(R.phase, "repeat"); // asked for while the clip played: counts for the next silence
+  assert.strictEqual(R.wait.until - t.now(), 3500 + 500 * (R.queue[R.i].ig.split(/\s+/).length - 1) + 5000);
+  while (R.phase !== "recall") t.run(100);
+  t.run(1000); t.tap("model"); assert.strictEqual(R.phase, "reveal"); assert.strictEqual(R.wait, null);
+  t.run(500); const turn = R.i; t.tap("pause");
+  assert.strictEqual(R.phase, "paused"); assert.strictEqual(t.timers.size, 0); assert.ok(t.player.paused);
+  t.run(60000); assert.strictEqual(R.phase, "paused"); assert.strictEqual(R.i, turn);
+  t.tap("resume"); assert.strictEqual(R.phase, "recall"); assert.strictEqual(R.i, turn); t.tap("pause"); assert.strictEqual(R.phase, "recall", "a double tap on Resume does not pause"); t.run(400);
+  t.tap("model"); t.run(100); const plays = t.log.length; t.tap("model"); assert.strictEqual(t.log.length, plays, "a double tap on Hear answer plays it once");
+  t.tap("pause"); assert.strictEqual(R.phase, "paused", "Pause works straight after another button"); assert.ok(t.player.paused);
+  t.tap("resume"); assert.strictEqual(R.phase, "paused", "a double tap on Pause does not resume"); t.run(400); t.tap("resume");
+  assert.strictEqual(t.dbg.leaveRun(), false); assert.strictEqual(R.phase, "paused"); // Back pauses, Back again leaves
+  assert.strictEqual(t.dbg.leaveRun(), true); assert.strictEqual(t.dbg.R, null);
+});
+
+test("listen: clip callbacks of a stopped or replaced clip are ignored; blocked, stalled and paused clips are reported", () => {
+  const t = stage({}), got = [], on = (n) => ({ ended: () => got.push(n + " ended"), failed: () => got.push(n + " failed"), paused: () => got.push(n + " paused") });
+  t.dbg.playClip("a.mp3", null, false, on("a")); t.run(500); t.dbg.playClip("a.mp3", null, false, on("b"));
+  t.player.on.ended(); assert.deepStrictEqual(got, [], "a late ended event from before the restart"); t.run(1000); assert.deepStrictEqual(got, ["b ended"]);
+  t.dbg.playClip("c.mp3", null, false, on("c")); t.dbg.stopAudio(); t.player.finish(); t.player.on.error(); t.player.on.pause(); t.run(20000); assert.strictEqual(got.length, 1);
+  t.dbg.playClip("d.mp3", null, false, on("d")); t.player.pause(); t.player.on.pause(); assert.strictEqual(got.pop(), "d paused");
+  t.audio.hang = true; t.dbg.playClip("e.mp3", null, false, on("e")); t.run(11000); t.player.on.timeupdate(); t.run(11900); assert.strictEqual(got.length, 1); t.run(100); assert.strictEqual(got.pop(), "e failed");
+  t.audio.block = true; t.dbg.playClip("f.mp3", null, false, on("f")); assert.strictEqual(got.pop(), "f failed");
+  assert.strictEqual(t.toasts.length, 0); t.dbg.playClip("g.mp3"); assert.deepStrictEqual(t.toasts, ["Could not play this sound."]); // ordinary buttons as before
+});
+
+test("listen: a failed clip is never skipped; Try again replays it in the tap", () => {
+  const t = stage({}); t.begin(t.dbg.units.get("greetings")); const R = t.dbg.R;
+  while (R.phase !== "reveal") t.run(100);
+  const turn = R.i, clip = t.log[t.log.length - 1].play; t.player.on.error();
+  assert.strictEqual(R.phase, "failed"); t.run(60000); assert.strictEqual(R.i, turn);
+  t.tap("retry"); assert.strictEqual(R.phase, "reveal"); assert.strictEqual(R.i, turn); assert.strictEqual(t.log[t.log.length - 1].play, clip); assert.strictEqual(t.log[t.log.length - 1].at, t.now());
+  t.run(1000); assert.strictEqual(R.phase, "repeat"); assert.ok(R.wait.until - t.now() >= 3500);
+});
+
+test("listen: finishing changes only the streak and its date, once a day; leaving early changes nothing", () => {
+  const a = lessons[0].items[0].ig, saved = { xp: 70, streak: 4, lastActive: "2026-12-14", completed: { [lessons[0].id]: { times: 1, best: 80, date: "2026-12-01" } }, words: { [a]: { s: 3, seen: 4, wrong: 0, last: "2026-12-01", due: "2026-12-05" } }, goal: 30, xpByDay: { "2026-12-14": 70 } };
+  const raw = JSON.stringify(saved), t = stage({ [KEY]: raw }, { now: "2026-12-15T10:00:00" }), before = json(t.dbg.S), sec = t.dbg.units.get("greetings");
+  t.begin(sec); while (t.dbg.R.i < 9) t.run(500); t.run(400); t.dbg.leaveRun(); t.dbg.leaveRun();
+  assert.strictEqual(t.ls[KEY], raw); assert.deepStrictEqual(json(t.dbg.S), before);
+  const R = runListen(t, sec);
+  assert.deepStrictEqual(json(t.dbg.S), Object.assign({}, before, { streak: 5, lastActive: "2026-12-15" }));
+  assert.deepStrictEqual(JSON.parse(t.ls[KEY]), json(t.dbg.S)); assert.strictEqual(R.saved, true);
+  const once = t.ls[KEY]; t.run(400); t.tap("again"); for (let k = 0; k < 5000 && R.phase !== "finished"; k++) t.run(500);
+  assert.strictEqual(t.ls[KEY], once);
+  // an old export (lesson-keyed words) loads, plays and keeps its words
+  const old = stage({ [KEY]: JSON.stringify({ xp: 5, streak: 1, lastActive: "2026-11-10", completed: {}, words: { [lessons[0].id + "|" + a]: { s: 2, seen: 3, wrong: 1, last: "2026-11-01", due: "2026-11-03" } } }) });
+  runListen(old, old.dbg.units.get("greetings")); assert.strictEqual(old.dbg.S.words[a].s, 2); assert.strictEqual(old.dbg.S.xp, 5);
+});
+
+test("listen: when the streak cannot be saved the session still completes and the old values stay", () => {
+  let full = false; const t = stage({ [KEY]: JSON.stringify({ xp: 9, streak: 2, lastActive: "2026-12-14", completed: {}, words: {} }) }, { now: "2026-12-15T10:00:00", failSet: () => full });
+  full = true; const R = runListen(t, t.dbg.units.get("greetings"));
+  assert.strictEqual(R.saved, false); assert.strictEqual(t.dbg.S.streak, 2); assert.strictEqual(t.dbg.S.lastActive, "2026-12-14");
+  assert.ok(t.page[".copy"].innerHTML.includes("Couldn’t save your streak.")); assert.ok(t.toasts.some((x) => /can't save your progress/.test(x)));
+});
+
+// Last, because it waits for promises.
+(async () => {
+  const t = stage({}), jobs = t.dbg.units.get("jobs"), greet = t.dbg.units.get("greetings"), pool = t.dbg.listenPool();
+  const open = async (sec, answer) => { t.W.fetch = async (f) => answer(pool.find((p) => p.file === f).sec === sec); if (t.dbg.R) t.dbg.leaveRun(); t.dbg.startListen(sec); while (!t.dbg.R.ready) await new Promise(setImmediate); return t.dbg.R; };
+  const ok = { ok: true, blob: async () => ({ size: 9 }) }, empty = { ok: true, blob: async () => ({ size: 0 }) }, missing = { ok: false };
+  for (const [name, bad] of [["missing", missing], ["empty", empty]]) {
+    assert.strictEqual((await open(jobs, (own) => (own ? bad : ok))).gap, "none", name + ": a unit with no working recording offers Greetings, it is not filled");
+    assert.ok(/No recordings here yet/.test(t.page[".copy"].innerHTML) && /Practise Greetings/.test(t.page.footer.innerHTML));
+    assert.strictEqual((await open(jobs, () => bad)).gap, "few", name + " everywhere");
+    assert.strictEqual((await open(greet, (own) => (own ? bad : ok))).gap, "few", name + ": Greetings cannot offer itself");
+  }
+  let first = true; const R = await open(greet, () => (first ? ((first = false), empty) : ok));
+  assert.strictEqual(R.gap, ""); assert.ok(R.deck.length >= 6 && R.deck.every((x) => x.sec === greet));
+  n++; console.log("ok  listen: an empty recording counts as missing, and a unit without working recordings says so");
+  console.log("\nall " + n + " checks passed");
+})();
