@@ -984,14 +984,20 @@ body:has(.mi-pop) { overflow: hidden; }
 .listen .copy small { font: 800 13px/1.4 var(--mono); letter-spacing: 2px; }
 .listen .phase small { font-size: 16px; color: inherit; }
 .listen .copy h2 { font: italic 900 clamp(29px,8.4vw,40px)/1.3 var(--display); margin: 10px 0; letter-spacing: -1.1px; }
-.listen .phrase { min-height: 121px; display: grid; align-content: center; }
-.listen .phrase h2 { font: 800 clamp(34px,10vw,50px)/1.35 var(--font-body); margin: 0; letter-spacing: -1px; }
+/* During a turn the page is exactly one screen. Only the phrase gives way (--fit shrinks its text, then it scrolls). */
+.listen:has(.pair) { height: 100svh; min-height: 0; }
+.listen:has(.pair) .stage { min-height: 0; }
+.listen:has(.pair) .copy { display: flex; flex-direction: column; min-height: 0; }
+.listen .sky, .listen .phase, .listen .instruction { flex: none; }
+.listen .phrase { min-height: min(121px,15svh); display: flex; flex-direction: column; overflow-y: auto; }
+.listen .phrase h2 { font: 800 max(20px,var(--fit,1)*clamp(34px,10vw,50px))/1.35 var(--font-body); margin: auto 0 0; letter-spacing: -1px; }
+.listen .phrase :last-child { margin-bottom: auto; }
 .listen .copy p { font-size: 17px; margin: 10px auto 0; max-width: 350px; line-height: 1.52; }
-.listen .copy .meaning { font-size: 22px; color: var(--ink-muted); margin: 0 auto; }
+.listen .copy .meaning { font-size: max(15px,var(--fit,1)*22px); color: var(--ink-muted); margin: 0 auto auto; }
 .listen .copy .instruction { color: var(--ink-muted); margin: 0 auto; }
 .listen .copy .facts { font-size: 15px; color: var(--ink-muted); margin-bottom: 22px; }
 .listen .facts b { margin: 0 2px; color: var(--ochre-ink); }
-.listen[data-phase="recall"] .phrase h2 { font: 900 clamp(38px,11.7vw,56px)/1.2 var(--display); }
+.listen[data-phase="recall"] .phrase h2 { font: 900 max(20px,var(--fit,1)*clamp(38px,11.7vw,56px))/1.2 var(--display); }
 .listen[data-phase="recall"] .copy .instruction { font-size: 20px; color: var(--ink); }
 .listen .sub, .listen .copy .sub, .listen .notice { margin: 0 auto; color: var(--ink-muted); font-size: 15px; line-height: 1.5; }
 .listen .copy .sub { margin-top: 12px; }
@@ -1030,11 +1036,14 @@ body:has(.mi-pop) { overflow: hidden; }
 @media (max-height: 745px) {
   .listen .heading { min-height: 50px; }
   .listen .sky { height: 23svh; }
-  .listen .phrase { min-height: 98px; }
   .listen .copy .instruction { font-size: 16px; }
   .listen footer { gap: 8px; padding-bottom: calc(14px + env(safe-area-inset-bottom)); }
   .listen .copy .facts { margin-bottom: 10px; }
   .listen .copy p { font-size: 15px; }
+}
+@media (orientation: portrait) and (max-height: 560px) {
+  .listen .sky { height: 15svh; }
+  .listen:has(.pair) .copy { padding: 44px 14px 6px; }
 }
 @media (orientation: landscape) and (max-height: 540px) {
   #shell:has(.listen) { max-width: 960px; }
@@ -1046,9 +1055,11 @@ body:has(.mi-pop) { overflow: hidden; }
   .listen .waves { gap: 3px; }
   .listen .waves i { width: 2px; }
   .listen .copy, .listen[data-phase="finished"] .copy { padding: 10px 12px; grid-area: 3 / 2; text-align: center; }
-  .listen .phrase { min-height: 86px; }
-  .listen .phrase h2, .listen[data-phase="recall"] .phrase h2 { font-size: 34px; }
-  .listen .copy .meaning, .listen .copy .instruction, .listen[data-phase="recall"] .copy .instruction { font-size: 16px; }
+  .listen:has(.pair) { grid-template-rows: auto 4px minmax(0,1fr) auto; }
+  .listen:has(.pair) .copy { max-height: 100%; }
+  .listen .phrase h2, .listen[data-phase="recall"] .phrase h2 { font-size: max(20px,var(--fit,1)*34px); }
+  .listen .copy .instruction, .listen[data-phase="recall"] .copy .instruction { font-size: 16px; }
+  .listen .copy .meaning { font-size: max(15px,var(--fit,1)*16px); }
   .listen footer { grid-area: 4 / 2; gap: 6px; padding-bottom: 10px; }
   .listen footer .gold, .listen .pair button, .listen .mi-toggle { min-height: 46px; }
   .listen .notice:empty { display: none; }

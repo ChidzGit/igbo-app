@@ -1995,9 +1995,11 @@
       art(symbol);
       // On recall the answer is nowhere in the page, not even in a label.
       q(".copy").innerHTML = `<div class="phase"><small>${label}</small></div><div class="phrase">${phase === "recall" ? `<h2>${esc(t.en)}</h2>` : `<h2 lang="ig">${esc(t.ig)}</h2><p class="meaning">${esc(t.en)}</p>`}</div><p class="instruction">${hint}</p>`;
+      const box = q(".phrase");
       if (swap) foot.innerHTML = `<p class="notice"></p><div class="pair"><button data-act="more">${icon("time")}More time</button><button data-act="model"></button></div><button class="gold" data-act="pause">${icon("pause")}Pause</button>`;
       q("[data-act=model]").innerHTML = icon(glyph) + action;
       listenNotice();
+      for (let fit = 0.9; fit > 0.4 && box.scrollHeight > box.clientHeight; fit -= 0.1) box.style.setProperty("--fit", fit); // long phrases: smaller text, so Pause stays on screen
       say.textContent = phase === "recall" ? "Your turn. Say this in Igbo." + (R.english && spokenCue(t) ? "" : " " + t.en) : phase === "repeat" ? "Your turn. Say it again." : "";
     } else if (phase === "start") {
       const place = placeFor(R.sec.id)?.name, minutes = Math.round(R.queue.reduce((ms, x) => ms + repeatMs(x) + (x.hear ? LISTEN.between + 2200 : recallMs(x) + 1100), 0) / 60000); // a clip lasts about 1.1 s
