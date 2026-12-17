@@ -79,6 +79,14 @@ test("the service worker keeps clips saved before the volume change", () => {
   assert.deepStrictEqual(gone, ["mmuta-igbo-v1"]);
 });
 
+test("a Wikimedia clip says the word it is saved under", () => {
+  const fold = (s) => s.normalize("NFD").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "").replace(/(.)\1+/gu, "$1");
+  const W = {}; vm.runInNewContext(read("data/audio.js"), { window: W });
+  const clips = Object.entries(W.AUDIO).filter(([, a]) => a.source.includes("commons.wikimedia.org"));
+  assert.ok(clips.length > 300);
+  for (const [ig, a] of clips) assert.strictEqual(fold(decodeURIComponent(a.source).match(/\(ibo\)-[^-]+-(.+)\.\w+$/)[1]), fold(ig), ig);
+});
+
 test("town places cover every path unit exactly once", () => {
   const path = C.sections.filter((s) => !s.reference).map((s) => s.id);
   const mapped = json(base.W.PLACES).flatMap((p) => p.units);
