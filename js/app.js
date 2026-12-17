@@ -2109,7 +2109,7 @@
   function listenAct(e) {
     const act = e.target.closest("[data-act]")?.dataset.act;
     const now = performance.now();
-    if (!act || (act !== "back" && now - R.swapped < LISTEN.tap) || (act === "model" && now - R.replayed < LISTEN.tap)) return; // Pause works at any time except as the second half of a double tap on Start
+    if (!act || (!(act === "back" && LISTEN_STEPS[R.phase]) && now - R.swapped < LISTEN.tap) || (act === "model" && now - R.replayed < LISTEN.tap)) return; // Pause and Back work at any time except as the second half of a double tap
     if (act === "back" || act === "exit") backTo();
     else if (act === "pause") holdListen("paused");
     else if (act === "greetings") setupListen(units.get("greetings"));
