@@ -61,6 +61,19 @@ def norm(s):
     return unicodedata.normalize("NFC", " ".join("".join(out).split()))
 
 
+def same_word(a, b):
+    """True when two spellings are the same spoken words: only dots, tones, spacing, punctuation or doubled letters differ.
+    An alternative answer such as efu for oroghoro is right to type, but its recording says another word."""
+    def fold(s):
+        s = "".join(c for c in unicodedata.normalize("NFD", s.lower()) if c.isalnum())
+        return re.sub(r"(.)\1+", r"\1", s)
+    return fold(a) == fold(b)
+
+
+# The only recording found belongs to another word that differs in tone: enyi (friend), afọ (year).
+NO_CLIP = {"ényí", "Afọ"}
+
+
 def slug(key):
     base = unicodedata.normalize("NFD", key)
     base = "".join(c for c in base if not unicodedata.combining(c))
@@ -178,8 +191,9 @@ def main():
     wanted = {}   # ig -> commons title
     unmatched = []
     for ig, alt in items:
-        if ig in wanted:
+        if ig in wanted or ig in NO_CLIP:
             continue
+        alt = [w for w in alt if same_word(w, ig)]
         hit = next((index[norm(w)][0] for w in [ig] + alt if norm(w) in index), None)
         if hit:
             wanted[ig] = hit

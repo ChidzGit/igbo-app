@@ -100,7 +100,7 @@ def choose(item, idx, can_webm):
     """Return (candidate, reason) for the best clip, or (None, reason)."""
     en_words = words_of(item["en"])
     rejected = []
-    for w in [item["ig"]] + item["alt"]:
+    for w in [item["ig"]] + [w for w in item["alt"] if fa.same_word(w, item["ig"])]:
         found = idx.get(fa.norm(w), [])
         if not can_webm:
             found = [c for c in found if c["path"].endswith(".mp3")]
@@ -140,7 +140,7 @@ def main():
     audio = fa.load_audio_js()
     have = {strict_key(k) for k in audio}
     items = read_items()
-    missing = [it for it in items if not any(strict_key(w) in have for w in [it["ig"]] + it["alt"])]
+    missing = [it for it in items if it["ig"] not in fa.NO_CLIP and not any(strict_key(w) in have for w in [it["ig"]] + it["alt"])]
 
     new, unmatched, ambiguous, webm_skipped = {}, [], [], []
     for it in missing:
