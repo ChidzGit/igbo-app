@@ -2087,8 +2087,8 @@
     synth.speak(u);
   }
   function listenTurn() {
-    stopListen(); R.extra = false;
     if (R.queue[R.i].hear) return listenModel();
+    stopListen(); R.extra = false;
     showListen("recall");
     listenCue(() => silence(recallMs(R.queue[R.i]), listenModel));
   }
