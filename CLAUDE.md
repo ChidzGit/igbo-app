@@ -32,8 +32,10 @@ You are a lazy senior developer. The best code is the code never written. Solve 
 ```bash
 node --check js/app.js && node --check sw.js
 node tools/selftest.js   # migration, import validation, answer grading, every level builds
-node -e "const w={};require('vm').runInNewContext(require('fs').readFileSync('data/curriculum.js','utf8'),{window:w});const c=w.CURRICULUM;const ids=c.sections.flatMap(s=>s.lessons.map(l=>l.id));if(new Set(ids).size!==ids.length)throw 'dup lesson id';const su=c.stages.flatMap(s=>s.units);const path=c.sections.filter(s=>!s.reference);if(su.length!==path.length||path.some(s=>!su.includes(s.id)))throw 'stage/unit mismatch';console.log(c.version,ids.length)"
+node tools/checkdata.js   # lesson/section ids (none duplicated, none lost), recordings and cached files exist
 ```
+GitHub runs the same checks on every pull request. A red check is fixed, never bypassed.
+
 In the browser test, use the built-in preview `igbo-app` (port 8765). Take no more than 3–5 screenshots, and prefer reading page text. Then follow the git workflow below.
 
 ## Git workflow (adopted 2026-12-16)
