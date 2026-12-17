@@ -304,13 +304,15 @@
     S.lastActive = t;
   }
   function addXp(n) { S.xp += n; S.xpByDay[today()] = (S.xpByDay[today()] || 0) + n; }
-  function grade(key, ok) {
-    const w = S.words[key] || { s: 0, seen: 0, wrong: 0 }, again = w.last === today();
-    w.seen++; w.last = today();
+  // looked: the meaning was opened before a right answer, so the word was not recalled. Strength, due date and "answered today" stay.
+  function grade(key, ok, looked) {
+    const w = S.words[key] || { s: 0, seen: 0, wrong: 0, due: today() }, again = w.last === today();
+    w.seen++; S.words[key] = w;
+    if (ok && looked) return;
+    w.last = today();
     // Strength counts days, not answers: several right answers in one session raise it once.
     if (ok) { if (!again) w.s = Math.min(5, w.s + 1); } else { w.s = Math.max(0, w.s - 2); w.wrong++; }
     w.due = addDays(today(), ok ? SRS_DAYS[w.s] : 0);
-    S.words[key] = w;
   }
   // "Got it" on a card saves seen 0: shown, not answered yet.
   const answered = (key) => !!S.words[key] && S.words[key].seen !== 0;
@@ -645,6 +647,75 @@
     });
   }
 
+  /* ───────────── tap a word for its meaning ─────────────
+     Only from our own short items (one or two words, with their other spellings) and helper phrases. No meaning: plain text. */
+  let glosses = null; // "nwa nwoke" -> the items with that spelling, tone marks ignored
+  function glossFor(words) {
+    if (!glosses) {
+      glosses = new Map();
+      const add = (it, spelling) => {
+        const t = toksOf(spelling), k = t.join(" "), list = glosses.get(k) || [];
+        if (!t.length || spelling.includes("…") || (it._ctx && t.length > 2) || list.some((o) => o.en === it.en)) return;
+        glosses.set(k, [...list, it]);
+      };
+      ALL_ITEMS().filter((it) => !it._ctx.sec.reference && wordCount(it.ig) <= 2).concat(HELPERS).forEach((it) => [it.ig, ...(it.alt || [])].forEach((w) => add(it, w)));
+    }
+    return glosses.get(words);
+  }
+  const canTap = "popover" in (window.HTMLElement?.prototype || {}); // an older browser keeps plain text
+  // Igbo text to read -> HTML where each word with a meaning is a button. it: an item, or { ig } for other text.
+  // blank: place of a word left out; hl(k): words to highlight. A phrase never reaches over the blank, a comma or a full stop.
+  function tapHtml(it, { blank = -1, hl } = {}) {
+    const words = it.ig.trim().split(/\s+/), keys = words.map((w, k) => k === blank ? "" : strictKey(w)), on = canTap && (!it._ctx || notLetters(it));
+    const phrase = (a, n) => { const p = keys.slice(a, a + n); return p.length === n && p.every(Boolean) && words.slice(a, a + n - 1).every((w) => /[\p{L}\p{M}'’-]$/u.test(w)) && glossFor(p.join(" ")) ? p.join(" ") : ""; };
+    const longest = (k) => { for (let n = words.length; n; n--) for (let a = Math.max(0, k - n + 1); a <= k; a++) { const p = phrase(a, n); if (p) return p; } return ""; };
+    let any = false;
+    const html = words.map((w, k) => {
+      if (k === blank) return '<span class="mi-blank" aria-label="blank">&nbsp;</span>';
+      const key = on && longest(k);
+      if (key) any = true;
+      const word = key ? `<button type="button" class="mi-tap" data-tap="${esc(key)}" aria-haspopup="dialog">${esc(w)}</button>` : esc(w);
+      return hl?.(k) ? `<mark class="mi-hl">${word}</mark>` : word;
+    }).join(" ");
+    return any ? `<span role="group" aria-label="${esc(words.map((w, k) => k === blank ? "blank" : w).join(" "))}">${html}</span>` : html; // the label lets a screen reader say the whole sentence
+  }
+  // Real recordings only: no clip, no speaker.
+  const meaningHtml = (key) => glossFor(key).map((it) => `<div class="mi-meaning-row"><p><span class="mi-ig mi-ig-em">${esc(it.ig)}</span> ${esc(it.en)}${it.unsure ? " " + flagHtml(true) : ""}</p>${audioFor(it) ? speakerBtn(it, false) : ""}</div>`).join("");
+  const closeMeaning = () => document.getElementById("meaning")?.hidePopover();
+  function showMeaning(word) {
+    if (R && !R.state.answered) R.state.looked = true;
+    document.getElementById("meaning")?.remove(); // one at a time
+    const pop = document.createElement("div"), key = word.dataset.tap;
+    Object.assign(pop, { id: "meaning", className: "mi-meaning text-body", popover: "auto", tabIndex: -1, innerHTML: meaningHtml(key) });
+    pop.setAttribute("role", "dialog");
+    pop.setAttribute("aria-label", glossFor(key).map((it) => it.ig + ": " + it.en + (it.unsure ? ", being checked" : "")).join("; "));
+    pop.addEventListener("toggle", (e) => {
+      if (e.newState !== "closed") return;
+      if (word.isConnected && (document.activeElement === document.body || pop.contains(document.activeElement))) word.focus({ preventScroll: true });
+      pop.remove();
+    });
+    word.after(pop); // next in the Tab order
+    word.focus({ preventScroll: true }); // the browser gives focus back to it on Escape
+    pop.showPopover();
+    placeMeaning();
+    pop.focus({ preventScroll: true }); // a screen reader says the label
+  }
+  // Under the word, or over it when there is more room there; always inside the window.
+  function placeMeaning() {
+    const pop = document.getElementById("meaning"), word = pop?.previousElementSibling;
+    if (!word) return;
+    const w = word.getBoundingClientRect(), b = pop.getBoundingClientRect(), { clientWidth: wide, clientHeight: high } = document.documentElement, gap = 8;
+    if (w.bottom < 0 || w.top > high) return closeMeaning();
+    const below = high - w.bottom, over = below < pop.scrollHeight + 3 * gap && w.top > below;
+    pop.style.maxHeight = (over ? w.top : below) - 2 * gap + "px";
+    pop.style.left = Math.max(gap, Math.min(w.left + w.width / 2 - b.width / 2, wide - b.width - gap)) + "px";
+    pop.style.top = over ? "auto" : w.bottom + gap + "px";
+    pop.style.bottom = over ? high - w.top + gap + "px" : "auto";
+  }
+  document.addEventListener("click", (e) => { const word = e.target.closest?.(".mi-tap"); if (word) showMeaning(word); });
+  window.addEventListener("scroll", placeMeaning, true);
+  window.addEventListener("resize", placeMeaning);
+
   /* ───────────── level builder (WP B) ───────────── */
   // Exercise instruction texts (fixed catalogue).
   const INSTR = {
@@ -701,7 +772,7 @@
     const idxs = tgt.c.map((w, k) => k).filter((k) => g.side === "s" ? k >= 2 : k < tgt.c.length - 2);
     return { side: g.side, frame: g.frame, target: tgt.it, examples: exs.map((x) => x.it), blankIdx: pick(idxs, 1)[0] };
   }
-  const hlSentence = (it, side) => { const t = it.ig.split(/\s+/); return t.map((w, k) => (side === "s" ? k < 2 : k >= t.length - 2) ? `<mark class="mi-hl">${esc(w)}</mark>` : esc(w)).join(" "); };
+  const hlSentence = (it, side) => { const n = wordCount(it.ig); return tapHtml(it, { hl: (k) => side === "s" ? k < 2 : k >= n - 2 }); };
 
   // Shared bits for the new types.
   const listenOnly = (it) => { const a = audioFor(it); return `<button type="button" class="mi-speaker mi-speaker--big" data-audio="${esc(a.file)}" title="Play the audio" aria-label="Play the audio">${ICON.speaker}</button>`; };
@@ -762,7 +833,7 @@
     render(ex, c) {
       const it = ex.item, toks = enToks(it);
       R.state.enSolution = toks.join(" ");
-      return { body: bankMarkup(c, INSTR["bank-en"], `<span class="text-word mi-ig">${esc(it.ig)}</span>${speakerBtn(it, false)}${it.unsure ? flagHtml(true) : ""}`, toks, enDecoys(it, toks, Math.max(1, Math.min(2, 8 - toks.length))), ""), foot: checkBtn(c.btn) };
+      return { body: bankMarkup(c, INSTR["bank-en"], `<span class="text-word mi-ig">${tapHtml(it)}</span>${speakerBtn(it, false)}${it.unsure ? flagHtml(true) : ""}`, toks, enDecoys(it, toks, Math.max(1, Math.min(2, 8 - toks.length))), ""), foot: checkBtn(c.btn) };
     },
     bind(ex) { const it = ex.item; bindBank((b) => sameEnItems(it).concat(it).some((p) => enParts(p.en).includes(enNorm(b))), R.state.enSolution); }
   };
@@ -774,7 +845,7 @@
       const exHtml = p.examples.map((e) => `<div class="mi-pat-ex"><p class="mi-ig text-word">${hlSentence(e, p.side)}${e.unsure ? " " + flagHtml(false) : ""}</p><p class="text-caption mi-muted">${esc(e.en)}</p></div>`).join("");
       return { body: `${c.head(INSTR.pattern)}<div class="mi-pat" role="group" aria-label="Two examples of the pattern">${exHtml}</div>
         <div class="mi-prompt-word">${enPromptHtml(it.en)}</div>
-        <p class="mi-fill mi-ig text-word">${toks.map((t, j) => j === k ? '<span class="mi-blank" aria-label="blank">&nbsp;</span>' : esc(t)).join(" ")}</p>${mcMarkup(opts, true)}`, foot: checkBtn(c.btn) };
+        <p class="mi-fill mi-ig text-word">${tapHtml(it, { blank: k })}</p>${mcMarkup(opts, true)}`, foot: checkBtn(c.btn) };
     },
     bind() { bindMc(); }
   };
@@ -1084,9 +1155,9 @@
       const it = ex.item;
       body = `<div class="mi-card mi-intro">
         <span class="mi-badge mi-badge--new text-label">New ${ex.letters ? "letter" : wordCount(it.ig) > 1 ? "phrase" : "word"}</span>
-        <div class="mi-intro-word"><span class="mi-ig text-word">${esc(it.ig)}</span>${listen(it)}</div>
+        <div class="mi-intro-word"><span class="mi-ig text-word">${it._ctx && isSent(it) ? tapHtml(it) : esc(it.ig)}</span>${listen(it)}</div>
         <p class="mi-intro-gloss text-gloss mi-muted">${esc(it.en)}${flag(it)}</p>
-        ${it.ex ? `<div class="mi-inset text-gloss">Example: <span class="mi-ig mi-ig-em">${esc(it.ex)}</span></div>` : ""}
+        ${it.ex ? `<div class="mi-inset text-gloss">Example: <span class="mi-ig mi-ig-em">${it._ctx ? esc(it.ex) : tapHtml({ ig: it.ex })}</span></div>` : ""}
         ${it.note ? `<div class="mi-inset text-gloss"><b>Tip:</b> ${esc(it.note)}</div>` : ""}
       </div>`;
       foot = btn("next", "Got it");
@@ -1115,7 +1186,7 @@
       const opts = shuffle([ans, ...bankDecoys(it, toks.map(cleanTok), 2)]);
       R.state.correct = ans; R.state.solution = it.ig;
       body = `${head(INSTR["fill-blank"])}<div class="mi-prompt-word">${enPromptHtml(it.en)}</div>
-        <p class="mi-fill mi-ig text-word">${toks.map((t, j) => j === k ? '<span class="mi-blank" aria-label="blank">&nbsp;</span>' : esc(t)).join(" ")}</p>
+        <p class="mi-fill mi-ig text-word">${tapHtml(it, { blank: k })}</p>
         ${mcMarkup(opts, true)}`;
     } else if (ex.type === "mc-ig2en" || ex.type === "mc-en2ig") {
       const it = ex.item, toEn = ex.type !== "mc-en2ig";
@@ -1124,7 +1195,7 @@
       R.state.correct = it[field];
       const label = ex.letters ? (toEn ? "What sound does this letter make?" : "Which letter is this?") : INSTR[ex.type];
       body = `${head(label)}
-        <div class="mi-prompt-word">${toEn ? `<span class="text-word mi-ig">${esc(it.ig)}</span>` + listen(it) + flag(it) : enPromptHtml(it.en)}</div>
+        <div class="mi-prompt-word">${toEn ? `<span class="text-word mi-ig">${tapHtml(it)}</span>` + listen(it) + flag(it) : enPromptHtml(it.en)}</div>
         ${mcMarkup(opts.map((o) => o[field]), !toEn)}`;
     } else if (ex.type === "type") {
       const it = ex.item;
@@ -1141,7 +1212,7 @@
       const it = ex.item;
       body = `${head(INSTR.speak)}
         <div class="mi-card mi-intro">
-          <div class="mi-intro-word"><span class="mi-ig text-word">${esc(it.ig)}</span>${listen(it)}</div>
+          <div class="mi-intro-word"><span class="mi-ig text-word">${tapHtml(it)}</span>${listen(it)}</div>
           <p class="mi-intro-gloss text-gloss mi-muted">${esc(it.en)}${flag(it)}</p>
           <p class="mi-hint text-caption mi-muted mi-mt-3">Hear a native speaker first, then record yourself.</p>
         </div>
@@ -1381,6 +1452,7 @@
   function submit(ok, solution, almost) {
     if (R.state.answered) return;
     R.state.answered = true;
+    closeMeaning();
     const ex = R.queue[R.i];
     const firstAttempt = !ex.answeredOnce;
     ex.answeredOnce = true;
@@ -1414,8 +1486,9 @@
     const showSol = !ok || almost;
     const it = ex.item;
     // Answer line: the Igbo in mi-ig 600 with a replay speaker; when right, "X means Y".
-    const sol = showSol ? `Correct answer: <span class="${solution === it.ig ? "mi-ig " : ""}mi-ig-em">${esc(solution)}</span>`
-      : `<span class="mi-ig mi-ig-em">${esc(it.ig)}</span> means ${esc(it.en)}`;
+    const igSol = solution === it.ig || ex.q?.type === "next-line";
+    const sol = showSol ? `Correct answer: <span class="${igSol ? "mi-ig " : ""}mi-ig-em">${igSol ? tapHtml(solution === it.ig ? it : { ig: solution }) : esc(solution)}</span>`
+      : `<span class="mi-ig mi-ig-em">${tapHtml(it)}</span> means ${esc(it.en)}`;
     foot.innerHTML = `<p class="mi-sheet-head text-heading"><span class="mi-sheet-mark">${ok ? ICON.check : ICON.close}</span>${esc(msg)}</p>
       <div class="mi-sheet-sol text-body"><span>${sol}</span>${speakerBtn(it, false)}</div>
       ${!ok && (it.note || (ex.lesson && ex.lesson.tip)) ? `<p class="mi-sheet-note mi-sheet-tip text-caption"><b>Tip:</b> ${esc(shortTip(it.note || ex.lesson.tip))}</p>` : ""}
@@ -1424,7 +1497,7 @@
     const cont = document.getElementById("cont");
     cont.focus();
     cont.onclick = () => { R.i++; renderStep(); };
-    save(() => grade(ex.item._key, ok));
+    save(() => grade(ex.item._key, ok, R.state.looked));
   }
 
   function finishRun() {
@@ -1645,15 +1718,16 @@
     return `<div class="mi-dlg" role="list">${ex.lines.slice(from, upto + 1).map((l, k) => {
       const now = reveal && from + k === upto, role = (d.roles && d.roles[l.who]) || l.who, a = l.item && audioFor(l.item) ? speakerBtn(l.item, false) : "";
       const hide = reveal && ex.opts && ex.opts.listen && a && !ex.opts.seen.has(from + k); // listen first: text stays hidden until tapped
-      const inner = `<span class="mi-dlg-who text-caption">${esc(role)}</span>${hide ? `<span class="mi-dlg-ph text-caption mi-muted">Listen, then tap to read</span>` : ""}<span class="mi-ig text-option"${hide ? " hidden" : ""}>${esc(l.ig)}${l.item && l.item.unsure ? " " + flagHtml(false) : ""}</span><span class="mi-dlg-en text-caption" hidden>${esc(l.en)}</span>`;
-      return `<div class="mi-dlg-row mi-dlg-row--${l.who === "B" ? "b" : "a"}${now ? " is-now" : ""}" role="listitem">${reveal ? `<button type="button" class="mi-dlg-bub" data-i="${from + k}" aria-expanded="false" aria-label="${hide ? `${esc(role)}: text hidden. Tap to read it` : `${esc(role)}: ${esc(l.ig)}. Tap to show the English`}">${inner}</button>` : `<div class="mi-dlg-bub">${inner}</div>`}${a}</div>`;
+      const inner = `<span class="mi-dlg-who text-caption">${esc(role)}</span><span class="mi-ig text-option"${hide ? " hidden" : ""}>${tapHtml({ ig: l.ig })}${l.item && l.item.unsure ? " " + flagHtml(false) : ""}</span><span class="mi-dlg-en text-caption" hidden>${esc(l.en)}</span>${reveal ? `<button type="button" class="mi-dlg-more text-caption" data-i="${from + k}" aria-expanded="false">${hide ? "Listen, then tap to read" : "Show English"}</button>` : ""}`;
+      return `<div class="mi-dlg-row mi-dlg-row--${l.who === "B" ? "b" : "a"}${now ? " is-now" : ""}" role="listitem"><div class="mi-dlg-bub">${inner}</div>${a}</div>`;
     }).join("")}</div>`;
   }
   function bindDlgReveal(ex) {
-    app.querySelectorAll("button.mi-dlg-bub").forEach((b) => b.onclick = () => {
-      const ph = b.querySelector(".mi-dlg-ph");
-      if (ph) { ph.remove(); b.querySelector(".mi-ig").hidden = false; ex.opts.seen.add(+b.dataset.i); b.setAttribute("aria-label", "Tap to show the English"); return; }
-      const en = b.querySelector(".mi-dlg-en"), open = en.hidden; en.hidden = !open; b.setAttribute("aria-expanded", open ? "true" : "false");
+    app.querySelectorAll(".mi-dlg-bub").forEach((bub) => bub.onclick = (e) => { // a tap anywhere in the bubble, except on a word or its meaning
+      if (e.target.closest(".mi-tap, #meaning")) return;
+      const b = bub.querySelector(".mi-dlg-more"), ig = bub.querySelector(".mi-ig"), en = bub.querySelector(".mi-dlg-en");
+      if (ig.hidden) { ig.hidden = false; ex.opts.seen.add(+b.dataset.i); b.textContent = "Show English"; return; }
+      en.hidden = !en.hidden; b.setAttribute("aria-expanded", String(!en.hidden)); b.textContent = en.hidden ? "Show English" : "Hide English";
     });
   }
   const dnextBtn = (label) => `<button class="mi-btn mi-btn--block text-button" id="dnext">${label}</button>`;
@@ -1663,7 +1737,7 @@
       const d = ex.d, roles = d.roles ? Object.keys(d.roles).map((k) => `<li><b>${esc(k)}</b> ${esc(d.roles[k])}</li>`).join("") : "";
       return { body: `<div class="mi-card mi-intro"><span class="mi-badge mi-badge--new text-label">Story</span><h1 class="text-title mi-mt-2">${esc(d.title)}</h1>
         ${d.setting ? `<p class="text-gloss mi-muted">${esc(d.setting)}</p>` : ""}${roles ? `<ul class="mi-dlg-roles text-caption">${roles}</ul>` : ""}
-        <p class="text-caption mi-muted mi-mt-3">Tap a line to see the English. No lives are lost in a story.</p>
+        <p class="text-caption mi-muted mi-mt-3">Tap a line to see the English, or an underlined word for its meaning. No lives are lost in a story.</p>
         ${ex.opts && ex.opts.can ? `<label class="mi-toggle text-body mi-mt-3">Listen first (text hidden until you tap)<input type="checkbox" role="switch" id="dlg-listen" ${ex.opts.listen ? "checked" : ""}></label>` : ""}
         ${d.flag ? `<div class="mi-inset text-gloss mi-dlg-flag" role="note">${flagHtml(false)} Some lines are still being checked with a native speaker.</div>` : ""}</div>`, foot: dnextBtn("Start") };
     },
@@ -2546,17 +2620,20 @@
     if (e.key === "Escape") document.getElementById("back")?.click();
   });
   let clicked = null;
-  document.addEventListener("pointerdown", (e) => { clicked = e.target.closest?.("button, a[href]"); });
+  document.addEventListener("pointerdown", (e) => {
+    clicked = e.target.closest?.("button, a[href]");
+    if (!e.target.closest?.("#meaning")) closeMeaning(); // iOS before 18.3 does not close a popover on a tap elsewhere
+  });
   document.addEventListener("keydown", (e) => {
     if (!R) return;
-    if (e.key === "Escape") { if (!e.repeat) backTo(); return; }
+    if (e.key === "Escape") { if (!e.repeat && !document.getElementById("meaning")) backTo(); return; } // an open meaning closes first, by itself
     const tag = (e.target.tagName || "").toLowerCase();
     if (tag === "textarea" || tag === "input") return;
     if (/^[1-4]$/.test(e.key)) { const b = app.querySelectorAll(".mi-choices .mi-choice")[+e.key - 1]; if (b && !R.queue[R.i].type.startsWith("match")) b.click(); }
     if (e.key === "Tab") clicked = null;
     // A button reached by keyboard keeps its own Enter. On the one just clicked, Enter still checks the answer.
     const btn = e.target.closest?.("button, a[href]");
-    if (e.key === "Enter" && (!btn || btn === clicked)) { const b = document.getElementById("cont") || document.getElementById("next") || document.getElementById("dnext") || document.getElementById("check"); if (b && !b.disabled) { e.preventDefault(); b.click(); } }
+    if (e.key === "Enter" && !e.repeat && (!btn || btn === clicked)) { const b = document.getElementById("cont") || document.getElementById("next") || document.getElementById("dnext") || document.getElementById("check"); if (b && !b.disabled) { e.preventDefault(); b.click(); } }
   });
   function onExternalSync() {
     refreshStats();
@@ -2571,6 +2648,6 @@
     if (!document.hidden && syncFromStorage()) onExternalSync();
   });
   window.addEventListener("pagehide", interruptListen);
-  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { learnedItems, listenPool, planListen, startListen, listenAct, leaveRun, playClip, stopAudio, units, nextSkill, okState, typedGrade, grade, save, liveStreak, markActive, finishRun, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, buildReview, buildLesson, altType, submit, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx, dlgTf, plain, enOverlap, numVal });
+  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { tapHtml, meaningHtml, learnedItems, listenPool, planListen, startListen, listenAct, leaveRun, playClip, stopAudio, units, nextSkill, okState, typedGrade, grade, save, liveStreak, markActive, finishRun, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, buildReview, buildLesson, altType, submit, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx, dlgTf, plain, enOverlap, numVal });
   renderRoute();
 })();

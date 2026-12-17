@@ -680,6 +680,86 @@ test("dialogue True/false: built from the dialogue's own lines, one true and one
   assert.deepStrictEqual(json(dbg.dlgTf(d, lines.map((l) => Object.assign({}, l, { who: "A" })))), []); // one speaker: no question
 });
 
+// ── Tap a word for its meaning ── the meanings are worked out here again from the data, without the app's helpers.
+const split3 = (s) => s.trim().split(/\s+/);
+const glossary = (() => {
+  const m = new Map(), add = (it, s, max) => { const k = toks3(s); if (!k.length || k.length > max || s.includes("…")) return; const l = m.get(k.join(" ")) || m.set(k.join(" "), []).get(k.join(" ")); if (!l.includes(it)) l.push(it); };
+  lessons.filter((l) => l.type !== "letters").forEach((l) => l.items.filter((it) => split3(it.ig).length <= 2).forEach((it) => [it.ig, ...(it.alt || [])].forEach((s) => add(it, s, 2))));
+  C.helpers.forEach((h) => add(h, h.ig, 9));
+  return m;
+})();
+// The words a tap on word k of a text shows: the longest phrase round it that has a meaning, not over a blank or the end of a clause.
+function phraseAt(words, k, blank) {
+  let best = [];
+  for (let a = 0; a <= k; a++) for (let b = k; b < words.length; b++) {
+    const part = words.slice(a, b + 1), key = part.map(key3);
+    if (blank >= a && blank <= b || key.some((x) => !x) || part.slice(0, -1).some((w) => /[^\p{L}\p{M}'’-]$/u.test(w))) continue;
+    if (glossary.has(key.join(" ")) && key.length > best.length) best = key;
+  }
+  return best.join(" ");
+}
+const plainText = (h) => h.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
+// What the app made tappable: one entry per word, "" for plain text.
+const tapsOf = (html) => html.replace(/<span class="mi-blank".*?<\/span>/g, "_").replace(/<button type="button" class="mi-tap" data-tap="([^"]*)"[^>]*>([^<]*)<\/button>/g, (_, k) => "\u0001" + k.replace(/ /g, "\u0002")).replace(/<[^>]*>/g, "").trim().split(/\s+/).map((w) => (w[0] === "\u0001" ? plainText(w.slice(1)).split("\u0002").map(key3).join(" ") : ""));
+const texts = () => { const w = {}; vm.runInNewContext(read("data/dialogues.js"), { window: w }); return Object.values(w.DIALOGUES).flat().flatMap((d) => d.lines.map((l) => ({ ig: l.ig }))); };
+
+test("tap a word: the longest phrase with a meaning wins, in every item, story line and helper example", () => {
+  const all = items.filter((i) => !isRead(i._ctx.les)).concat(texts(), C.helpers.map((h) => ({ ig: h.from }))); let seen = 0;
+  all.forEach((it) => { const w = split3(it.ig); assert.deepStrictEqual(tapsOf(dbg.tapHtml(it)), w.map((_, k) => phraseAt(w, k, -1)), it.ig); seen += w.length; });
+  assert.ok(seen > 2000);
+  const tap = (ig, o) => tapsOf(dbg.tapHtml({ ig }, o));
+  assert.deepStrictEqual(tap("nwa nwoke"), ["nwa nwoke", "nwa nwoke"]); assert.deepStrictEqual(tap("nwa nwoke", { blank: 1 }), ["nwa", ""]);
+  assert.deepStrictEqual(tap("nwa. Nwoke"), ["nwa", "nwoke"], "not over a full stop"); assert.deepStrictEqual(tap("zzz"), [""]);
+  items.filter((i) => isRead(i._ctx.les)).forEach((i) => assert.ok(!dbg.tapHtml(i).includes("<button"), "reading and letters stay plain: " + i.ig));
+  // how much has a meaning
+  const miss = {}; let words = 0, found = 0;
+  items.filter((i) => long3(i) && !isRead(i._ctx.les)).forEach((i) => tapsOf(dbg.tapHtml(i)).forEach((k, n) => { const w = split3(i.ig)[n]; if (!key3(w)) return; words++; if (k) found++; else { const x = w.toLowerCase().replace(/[^\p{L}\p{M}]+$/u, ""); miss[x] = (miss[x] || 0) + 1; } }));
+  console.log("    words with a meaning in items of 3+ words: " + found + " of " + words + " (" + Math.round(100 * found / words) + "%); most common without: " + Object.entries(miss).sort((a, b) => b[1] - a[1]).slice(0, 20).map((x) => x.join(" ")).join(", "));
+});
+
+test("tap a word: no match reaches over the blank, for every position in every item and every pattern", () => {
+  let n = 0;
+  const check = (it, blank) => { const w = split3(it.ig), got = tapsOf(dbg.tapHtml(it, { blank })); assert.deepStrictEqual(got, w.map((_, k) => (k === blank ? "" : phraseAt(w, k, blank))), it.ig + " without word " + blank); n++; };
+  items.filter((i) => !isRead(i._ctx.les)).forEach((it) => split3(it.ig).forEach((_, k) => check(it, k)));
+  lessons.forEach((l) => { for (let k = 0; k < 5; k++) { const p = dbg.findPattern(dbg.findLesson(l.id).les); if (p) check(p.target, p.blankIdx); } });
+  assert.ok(n > 2000);
+});
+
+test("tap a word: every meaning of a spelling, the being-checked flag, only real recordings, nothing longer than two words", () => {
+  let several = 0, flagged = 0, silent = 0;
+  glossary.forEach((list, key) => {
+    const html = dbg.meaningHtml(key.replace(/1/g, "\u0323").replace(/2/g, "\u0307").normalize("NFC")), clips = new Set(Object.values(base.W.AUDIO).map((a) => a.file));
+    if (new Set(list.map((i) => i.en)).size > 1) several++;
+    list.forEach((it) => assert.ok(plainText(html).includes(it.en), key + ": " + it.en));
+    assert.strictEqual((html.match(/being checked/g) || []).length >= 1, list.some((i) => i.unsure), key); if (list.some((i) => i.unsure)) flagged++;
+    const sounds = [...html.matchAll(/data-audio="([^"]*)"/g)].map((m) => m[1]); sounds.forEach((f) => assert.ok(clips.has(f)));
+    assert.ok(!html.includes("href="), "no link out instead of a recording"); if (!sounds.length) silent++;
+  });
+  assert.ok(several > 5 && flagged > 5 && silent > 5);
+  items.filter((i) => split3(i.ig).length >= 3).forEach((i) => assert.ok(!glossary.get(toks3(i.ig).join(" "))?.includes(i)));
+  const old = load({}, null, { env: { HTMLElement: function () {} } }); assert.ok(!old.dbg.tapHtml({ ig: "nwa nwoke" }).includes("<button"), "a browser without popovers shows plain text");
+});
+
+test("tap a word: looking costs nothing, but a right answer after it does not raise the word or move its date", () => {
+  const ids = { next: { focus() {} }, cont: { focus() {} }, foot: { setAttribute() {}, innerHTML: "" } }, page = new Proxy({ innerHTML: "" }, { get: (o, k) => (k in o ? o[k] : stub[k]) });
+  const it = items.find((i) => i.ig === "nne"), old = { s: 2, seen: 3, wrong: 0, last: "2026-12-01", due: "2026-12-10" };
+  const run = (rec, steps, type) => {
+    const t = load({ [KEY]: JSON.stringify({ xp: 0, completed: {}, words: rec ? { nne: rec } : {} }) }, null, { ids, app: page, now: "2026-12-17T10:00:00" }), mine = t.dbg.items().find((i) => i.ig === "nne");
+    t.dbg.startLevel(it._ctx.les.id, "meet"); const R = t.dbg.R; R.queue = [{ type: "card", text: "" }, { type: type || "mc-ig2en", item: mine, lesson: mine._ctx.les }, { type: "card", text: "" }]; R.i = 0; R.correct = R.wrong = 0;
+    ids.next.onclick(); if (R.i === 0) ids.next.onclick(); page.shown = page.innerHTML;
+    const word = { dataset: { tap: "nne" }, after() {}, focus() {}, isConnected: true };
+    steps.forEach((s) => { if (s === "look") t.emit("doc:click", { target: { closest: (q) => (q.includes("mi-tap") ? word : null) } }); else t.dbg.submit(s, "nne"); });
+    return { w: JSON.parse(t.ls[KEY]).words.nne, R };
+  };
+  let r = run(old, ["look", true]); assert.deepStrictEqual(r.w, { ...old, seen: 4 }); assert.strictEqual(r.R.correct, 1); assert.strictEqual(r.R.missed.size, 0);
+  assert.ok(page.shown.includes('data-tap="nne"') && ids.foot.innerHTML.includes('data-tap="nne"'), "the question and its answer sheet can be tapped");
+  r = run(null, ["look", true]); assert.deepStrictEqual(r.w, { s: 0, seen: 1, wrong: 0, due: "2026-12-17" });
+  r = run(old, ["look", false]); assert.deepStrictEqual(r.w, { s: 0, seen: 4, wrong: 1, last: "2026-12-17", due: "2026-12-17" }); assert.strictEqual(r.R.wrong, 1);
+  r = run(old, [true, "look"]); assert.strictEqual(r.w.s, 3); assert.strictEqual(r.w.last, "2026-12-17");
+  run(old, [], "mc-en2ig"); assert.ok(!page.shown.includes("mi-tap"), "answer options are not tappable");
+  run(old, [], "type"); assert.ok(!page.shown.includes("mi-tap"));
+});
+
 // ── Listen and speak ──
 const phrase = (ig, sec, en) => ({ key: ig, ig, en: en || "meaning of " + ig, file: "audio/" + ig + ".mp3", sec });
 const runListen = (t, sec) => { t.begin(sec); const R = t.dbg.R; for (let k = 0; k < 5000 && R.phase !== "finished"; k++) t.run(500); assert.strictEqual(R.phase, "finished"); return R; };
