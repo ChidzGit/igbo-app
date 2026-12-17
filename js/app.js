@@ -2108,7 +2108,7 @@
   }
   function listenAct(e) {
     const act = e.target.closest("[data-act]")?.dataset.act;
-    if (!act || performance.now() - R.swapped < LISTEN.tap) return;
+    if (!act || (!["pause", "back", "more"].includes(act) && performance.now() - R.swapped < LISTEN.tap)) return; // Pause and Back always work
     if (act === "back" || act === "exit") backTo();
     else if (act === "pause") holdListen("paused");
     else if (act === "greetings") setupListen(units.get("greetings"));
