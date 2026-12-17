@@ -17,6 +17,11 @@
   Sections with `reference: true` (the alphabet) are in no stage: they are not part of the
   Learn path and are shown in the Letters tab instead.
 
+  Helpers: see `helpers` below; small phrases (ig, en, from) that sentences need. The app shows
+  one on a card just before the first sentence that needs it. They are not lesson items and
+  are never asked. `from` is an item of the curriculum that holds the phrase and is not `unsure`.
+  Progress is stored by `ig` (as for items), so never change one once published.
+
   Lesson fields: id (never change once published, progress is stored by id),
   title, tip, items, type ("letters" = no typing exercises), lessonMode ("read" =
   a listen-and-read lesson: long proverbs and sentences with words not taught yet;
@@ -164,6 +169,25 @@ window.CURRICULUM = {
     { id: "s6", number: 6, cefr: "B1", title: "Complex ideas", focus: "Communicate more complex ideas in conversations.", units: ["polite", "grooming", "fabrics", "myday6", "neighbours"] },
     { id: "s7", number: 7, cefr: "B2", title: "Feelings & opinions", focus: "Talk about abstract feelings and opinions.", units: [] },
     { id: "s8", number: 8, cefr: "B2", title: "Confident conversation", focus: "Converse confidently, even about specialised topics.", units: [] }
+  ],
+
+  helpers: [
+    { ig: "Ọ bụ", en: "he / she / it is", from: "Ọ bụ onye Igbo" },
+    { ig: "A bụ m", en: "I am", from: "A bụ m onye Igbo" },
+    { ig: "Ọ dị", en: "it is", from: "Ọ dị mma" },
+    { ig: "dị mma", en: "is good / is fine", from: "Ebe a dị mma" },
+    { ig: "dị ụtọ", en: "is tasty", from: "Nri a dị ụtọ" },
+    { ig: "Ana m", en: "I am (doing something)", from: "Ana m amụ Igbo" },
+    { ig: "Achọrọ m", en: "I want", from: "Achọrọ m ọkụkọ" },
+    { ig: "Ị chọrọ", en: "you want", from: "Ị chọrọ mmiri?" },
+    { ig: "Enwere m", en: "I have", from: "Enwere m nkịta" },
+    { ig: "nwere", en: "have / has", from: "Anyị nwere usekwu abụọ" },
+    { ig: "nke a", en: "this / this one", from: "Nke a bụ nne m" },
+    { ig: "Nye m", en: "give me", from: "Nye m ofe" },
+    { ig: "E si m", en: "I am from", from: "E si m England" },
+    { ig: "Ebee ka", en: "where", from: "Ebee ka ahịa dị?" },
+    { ig: "nọ", en: "is at / is in (a place)", from: "Akụnna nọ n'ime ụlọ" },
+    { ig: "dị", en: "is", from: "Ofe a dị ụtọ" }
   ],
 
   sections: [

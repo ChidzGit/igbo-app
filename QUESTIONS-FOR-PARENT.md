@@ -735,3 +735,26 @@ These practice sentences were generated from words the learner has already been 
 | S1 | Play the sound for **enyi** (friend) in the app. Is the speaker saying friend, or elephant? The recording has no tone marks to tell us. | |
 | S2 | These words lost their sound because the recording we had says something else (for example the one for oroghoro says efu). Could you record them? Achọrọ m inye ya akwụkwọ ya. · Afọ · Anọ m na mwute · Bata n'ime ụlọ · Biko, belata ọnụ ya · Ka ọmesịa · M gara ahịa · Olee ebe ị na-aga? · Onye ka ị bụ? · Yiri uwe gị ọsọọsọ · Yoruba · akwandina · chefu · imụlọ · mgbaji · n'akụkụ · n'azụ · n'elu · n'etiti · n'ihu · n'ime · n'okpuru · nna ochie · ochenkwago · ofe nsara · onye ugbo · oroghoro · ényí · Ị bọọla chi? | |
 | S3 | The recording we had for Ị bọọla chi? says **Ị saala chi?** Which one does our family say? | |
+
+## T. Small phrases with their own card (Dec 2026)
+
+The app now shows these on a card just before the first sentence that needs them. Is each meaning right for a beginner?
+
+| # | Igbo in the app | Meaning on the card, and where it comes from | Parent says |
+|---|-----------------|----------------------------------------------|-------------|
+| T1 | Ọ bụ | he / she / it is (from: Ọ bụ onye Igbo) | |
+| T2 | A bụ m | I am (from: A bụ m onye Igbo) | |
+| T3 | Ọ dị | it is (from: Ọ dị mma) | |
+| T4 | dị mma | is good / is fine (from: Ebe a dị mma) | |
+| T5 | dị ụtọ | is tasty (from: Nri a dị ụtọ) | |
+| T6 | Ana m | I am (doing something) (from: Ana m amụ Igbo) | |
+| T7 | Achọrọ m | I want (from: Achọrọ m ọkụkọ) | |
+| T8 | Ị chọrọ | you want (from: Ị chọrọ mmiri?) | |
+| T9 | Enwere m | I have (from: Enwere m nkịta) | |
+| T10 | nwere | have / has (from: Anyị nwere usekwu abụọ) | |
+| T11 | nke a | this / this one (from: Nke a bụ nne m) | |
+| T12 | Nye m | give me (from: Nye m ofe) | |
+| T13 | E si m | I am from (from: E si m England) | |
+| T14 | Ebee ka | where (from: Ebee ka ahịa dị?) | |
+| T15 | nọ | is at / is in (a place) (from: Akụnna nọ n'ime ụlọ) | |
+| T16 | dị | is (from: Ofe a dị ụtọ) | |
