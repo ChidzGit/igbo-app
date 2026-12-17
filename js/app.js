@@ -2108,7 +2108,8 @@
   }
   function listenAct(e) {
     const act = e.target.closest("[data-act]")?.dataset.act;
-    if (!act || (!["pause", "back", "more"].includes(act) && performance.now() - R.swapped < LISTEN.tap)) return; // Pause and Back always work
+    const now = performance.now();
+    if (!act || (act !== "back" && now - R.swapped < LISTEN.tap) || (act === "model" && now - R.replayed < LISTEN.tap)) return; // Pause works at any time except as the second half of a double tap on Start
     if (act === "back" || act === "exit") backTo();
     else if (act === "pause") holdListen("paused");
     else if (act === "greetings") setupListen(units.get("greetings"));
@@ -2121,7 +2122,7 @@
       if (R.wait) { R.wait.until += LISTEN.more; runWait(); }
     } else { // begin, again, resume, retry, model: sound may start here, inside the tap
       if (act === "begin" || act === "again") { R.i = 0; R.warn = ""; }
-      if (act === "model") R.swapped = performance.now(); // a double tap on Hear answer must not also restart it
+      if (act === "model") R.replayed = now; // a double tap on Hear answer must not also restart it
       if (act === "retry" || act === "model") listenModel(); else listenTurn();
       keepAwake();
     }

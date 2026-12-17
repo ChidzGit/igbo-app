@@ -563,7 +563,7 @@ test("listen: More time adds five seconds once, Hear answer and Pause leave noth
   t.run(500); const turn = R.i; t.tap("pause");
   assert.strictEqual(R.phase, "paused"); assert.strictEqual(t.timers.size, 0); assert.ok(t.player.paused);
   t.run(60000); assert.strictEqual(R.phase, "paused"); assert.strictEqual(R.i, turn);
-  t.tap("resume"); assert.strictEqual(R.phase, "recall"); assert.strictEqual(R.i, turn);
+  t.tap("resume"); assert.strictEqual(R.phase, "recall"); assert.strictEqual(R.i, turn); t.tap("pause"); assert.strictEqual(R.phase, "recall", "a double tap on Resume does not pause"); t.run(400);
   t.tap("model"); t.run(100); const plays = t.log.length; t.tap("model"); assert.strictEqual(t.log.length, plays, "a double tap on Hear answer plays it once");
   t.tap("pause"); assert.strictEqual(R.phase, "paused", "Pause works straight after another button"); assert.ok(t.player.paused);
   t.tap("resume"); assert.strictEqual(R.phase, "paused", "a double tap on Pause does not resume"); t.run(400); t.tap("resume");
