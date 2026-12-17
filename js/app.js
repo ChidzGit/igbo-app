@@ -1876,6 +1876,45 @@
     app.querySelectorAll("[data-lv]").forEach((b) => b.onclick = () => startLevel(x, b.dataset.lv));
   }
 
+  /* ───────────── Listen and speak: hands-free listening, recall and repeating. Only the streak is saved, at the end ───────────── */
+  // Turn order. A–E are new here (A–F in a six-phrase deck), X–Z were practised before. Gaps between turns of a phrase grow.
+  const LISTEN_ORDER = { 8: ["ABCDEXYZ", "ABABCXDACBYDEXZCEYDZAEBXCYZDE"], 6: ["ABCDEF", "ABACBADCDBEADCEFBDFEACFDBE"] };
+
+  // Confirmed path phrases with a real recording, under the spelling that was recorded.
+  function listenPool() {
+    return shuffle(path.flatMap((sec) => sec.lessons.filter((l) => l.type !== "letters").flatMap((l) => l.items))).flatMap((it) => {
+      const clip = !it.unsure && audioFor(it);
+      const ig = clip && [it.ig, ...(it.alt || [])].find((w) => audioExact[nfc(w)] === clip);
+      return !clip || /…|\.\.\./.test(it.ig + ig + it.en) ? [] : [{ key: it._key, ig, en: it.en, file: clip.file, sec: it._ctx.sec }];
+    });
+  }
+  // Five phrases to practise and three to revisit, or six in all when there is little to revisit. Empty when even six are not there.
+  function planListen(pool, sec) {
+    const greet = units.get("greetings"), t0 = today(), isDue = (w) => !(w.due > t0), long = (t) => wordCount(t.ig) > 3;
+    const by = (f) => (a, b) => f(a) - f(b); // the pool is shuffled, so ties stay random
+    const rank = (t) => { const w = S.words[t.key]; return (w ? w.s <= 2 && isDue(w) ? 0 : 2 + w.s : 1) * 2 + long(t); };
+    const review = (t) => !isDue(S.words[t.key]) * 4 + (t.sec !== sec) * 2 + long(t);
+    const deck = [], same = (a, b) => strictKey(a.ig) === strictKey(b.ig) || enForms(a.en).some((e) => enForms(b.en).includes(e));
+    const take = (from, n) => from.forEach((t) => { if (deck.length < n && !deck.some((d) => same(d, t))) deck.push(t); });
+    const fresh = [...new Set([sec, greet, ...path])].flatMap((s) => pool.filter((t) => t.sec === s).sort(by(rank)));
+    take(fresh, 5);
+    take(pool.filter((t) => S.words[t.key]).sort(by(review)), 8);
+    let revisit = deck.length - 5;
+    if (revisit < 3) {
+      if (revisit === 2) deck.splice(4, 1);
+      take(fresh, 6);
+      if (deck.length < 6) return { deck: [], queue: [{}] };
+      revisit = Math.max(0, revisit);
+    }
+    const [letters, order] = LISTEN_ORDER[deck.length], practise = deck.length - revisit, away = deck.filter((t) => t.sec !== sec);
+    return {
+      deck, practise, revisit,
+      mix: !away.length ? "" : away.every((t) => t.sec === greet) ? "Includes Greetings" : "Includes other units",
+      queue: [...order].map((c, i) => { const k = letters.indexOf(c); return { ...deck[k], hear: k < practise && order.indexOf(c) === i }; })
+    };
+  }
+
+
   function startDaily() { startRun({ mode: "daily", queue: buildReview(DAILY_LEN) }); }
 
   // BarChart: one column per entry; label under each bar, value in the title.
@@ -2216,6 +2255,6 @@
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden && syncFromStorage()) onExternalSync();
   });
-  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { playClip, stopAudio, nextSkill, okState, typedGrade, grade, save, liveStreak, markActive, finishRun, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx, dlgTf, plain, enOverlap, numVal });
+  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { listenPool, planListen, playClip, stopAudio, units, nextSkill, okState, typedGrade, grade, save, liveStreak, markActive, finishRun, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx, dlgTf, plain, enOverlap, numVal });
   renderRoute();
 })();

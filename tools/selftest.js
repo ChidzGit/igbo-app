@@ -446,6 +446,71 @@ test("dialogue True/false: built from the dialogue's own lines, one true and one
 });
 
 // ── Listen and speak ──
+const phrase = (ig, sec, en) => ({ key: ig, ig, en: en || "meaning of " + ig, file: "audio/" + ig + ".mp3", sec });
+
+test("listen: only confirmed phrases with their own exact recording, no letters or gaps", () => {
+  const pool = dbg.listenPool(), A = base.W.AUDIO, files = new Map(Object.keys(A).map((k) => [k.normalize("NFC"), A[k].file]));
+  assert.ok(pool.length > 400);
+  pool.forEach((p) => {
+    const it = items.find((i) => i._key === p.key);
+    assert.ok(!it.unsure && it._ctx.les.type !== "letters" && !/…|\.\.\./.test(it.ig + p.ig + p.en), p.ig);
+    assert.ok([it.ig, ...(it.alt || [])].includes(p.ig));
+    assert.strictEqual(files.get(p.ig.normalize("NFC")), p.file, "the clip is the one recorded for this exact spelling"); // tones included
+  });
+  const twin = load({}), it = twin.dbg.listenPool().map((p) => twin.dbg.items().find((i) => i._key === p.key)).find((i) => !(i.alt || []).length);
+  it.ig = it.ig.normalize("NFD").replace(/([aeiou])/, "$1\u0300\u0301"); // another tone has no recording
+  assert.ok(!twin.dbg.listenPool().some((p) => p.key === it._key));
+});
+
+test("listen: a deck never repeats a phrase, a tone twin or a meaning, and every unit gets one", () => {
+  const pool = dbg.listenPool();
+  [...dbg.units.values()].forEach((sec) => {
+    const p = dbg.planListen(pool, sec);
+    assert.strictEqual(p.deck.length, p.practise + p.revisit);
+    assert.strictEqual(new Set(p.deck.map((x) => dbg.strictKey(x.ig))).size, p.deck.length);
+    assert.strictEqual(new Set(p.deck.map((x) => x.en.toLowerCase())).size, p.deck.length);
+    assert.ok([6, 8].includes(p.deck.length));
+  });
+  const U = [...dbg.units.values()], twins = ["isi", "ísì", "a", "b", "c", "d", "e"].map((x) => phrase(x, U[0]));
+  assert.strictEqual(json(dbg.planListen(twins, U[0]).deck.map((x) => dbg.strictKey(x.ig))).filter((x) => x === "isi").length, 1);
+});
+
+test("listen: new, due and strong words take the right places; small units are topped up and say so", () => {
+  const t = load({}), U = [...t.dbg.units.values()], greet = t.dbg.units.get("greetings"), S = t.dbg.S, deck = (pool, sec) => t.dbg.planListen(pool, sec);
+  const many = (pre, n, sec) => Array.from({ length: n }, (_, k) => phrase(pre + "bcdefghklmnop"[k], sec)), sec = U[4];
+  let p = deck(many("a", 10, sec), sec); // brand new: nothing to revisit
+  assert.deepStrictEqual([p.practise, p.revisit, p.mix, p.queue.length], [6, 0, "", 26]);
+  const w = (s, due) => ({ s, seen: 1, wrong: 0, due });
+  const pool = many("a", 10, sec); S.words[pool[0].key] = w(1, "2000-01-01"); pool.slice(1, 5).forEach((x) => { S.words[x.key] = w(5, "2999-01-01"); });
+  p = deck(pool, sec);
+  assert.strictEqual(p.deck[0].key, pool[0].key, "due and weak first");
+  assert.ok(p.deck.slice(1, 5).every((x) => !S.words[x.key]), "then unseen");
+  assert.deepStrictEqual([p.practise, p.revisit, p.queue.length], [5, 3, 29]);
+  const far = many("i", 1, U[9]); S.words[far[0].key] = w(4, "2000-01-01");
+  assert.strictEqual(deck(pool.concat(far), sec).deck[5].key, far[0].key, "a due word from another unit comes before local words that are not due");
+  delete S.words[far[0].key];
+  p = deck(many("u", 2, sec).concat(many("e", 6, greet)), sec);
+  assert.strictEqual(p.mix, "Includes Greetings"); assert.strictEqual(p.deck.filter((x) => x.sec === sec).length, 2);
+  p = deck(many("u", 2, sec).concat(many("e", 2, greet), many("o", 4, U[9])), sec);
+  assert.strictEqual(p.mix, "Includes other units"); assert.strictEqual(p.deck.filter((x) => x.sec === greet).length, 2);
+  assert.strictEqual(deck(many("u", 5, sec), sec).deck.length, 0, "fewer than six in the whole town: no session");
+  const two = many("y", 8, sec); S.words[two[6].key] = S.words[two[7].key] = w(5, "2999-01-01");
+  p = deck(two, sec);
+  assert.deepStrictEqual([p.practise, p.revisit], [4, 2]);
+  assert.ok(p.queue.filter((x) => S.words[x.key]).every((x) => !x.hear), "revisited phrases start with recall");
+});
+
+test("listen: turns of a phrase come further and further apart", () => {
+  const sec = [...dbg.units.values()][0], t = load({}), eight = "abcdefgh".split("").map((x) => phrase(x, sec));
+  const short = t.dbg.planListen(eight, sec); "fgh".split("").forEach((x) => { t.dbg.S.words[x] = { s: 5, due: "2999-01-01" }; });
+  const full = t.dbg.planListen(eight, sec);
+  assert.strictEqual(full.queue.filter((x) => !x.hear).length, 24); assert.strictEqual(short.queue.filter((x) => !x.hear).length, 20);
+  [full, short].forEach((p) => p.deck.forEach((d) => {
+    const at = p.queue.flatMap((q, i) => (q.key === d.key ? [i] : [])), gaps = at.slice(1).map((x, i) => x - at[i]);
+    assert.ok(gaps.length >= 2 && gaps.every((g, i) => !i || g > gaps[i - 1]), d.key + ": " + gaps);
+    assert.strictEqual(p.queue[at[0]].hear, p.deck.indexOf(d) < p.practise);
+  }));
+});
 
 test("listen: clip callbacks of a stopped or replaced clip are ignored; blocked, stalled and paused clips are reported", () => {
   const t = stage({}), got = [], on = (n) => ({ ended: () => got.push(n + " ended"), failed: () => got.push(n + " failed"), paused: () => got.push(n + " paused") });
