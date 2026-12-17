@@ -312,6 +312,8 @@
     w.due = addDays(today(), ok ? SRS_DAYS[w.s] : 0);
     S.words[key] = w;
   }
+  // "Got it" on a card saves seen 0: shown, not answered yet.
+  const answered = (key) => !!S.words[key] && S.words[key].seen !== 0;
   function refreshStats() {
     document.getElementById("stat-streak").textContent = liveStreak();
     document.getElementById("stat-xp").textContent = S.xp;
@@ -322,12 +324,13 @@
   function groupsFor(les) { const n = les.items.length, k = n <= 5 ? n : Math.ceil(n / 2); return { A: les.items.slice(0, k), B: les.items.slice(k) }; }
   // Words join the daily test once their level is done (A after level 1, B after level 2, all when the node is complete).
   function learnedOf(les) {
-    const sent = (les._sent || []).filter((it) => S.words[it._key]); // extra sentences count once practised
+    const sent = (les._sent || []).filter((it) => answered(it._key)); // extra sentences count once practised
     if (S.completed[les.id]) return les.items.concat(sent);
     const keys = levelsFor(les), r = (S.levels[les.id] && S.levels[les.id].r) || {}, g = groupsFor(les);
     return [...(r[keys[0]] ? g.A : []), ...(keys[1] && r[keys[1]] ? g.B : []), ...sent];
   }
-  function learnedItems() { return allLessons.flatMap((x) => learnedOf(x.les).map((it) => ({ it, x }))); }
+  // The totals and the daily test leave out a word that was only shown on a card.
+  function learnedItems() { return allLessons.flatMap((x) => learnedOf(x.les).filter((it) => S.words[it._key]?.seen !== 0).map((it) => ({ it, x }))); }
 
   /* ───────────── exercise builders ───────────── */
   /* Plausible wrong answers. Candidates are always real curriculum items/tokens, ranked by
@@ -566,9 +569,9 @@
     if (les.lessonMode === "read") {
       items.forEach((it) => { if (!repeat) q.push(mk("intro", it, sec, les)); });
       shuffle(items).forEach((it) => q.push(mk("mc-ig2en", it, sec, les)));
-      return q;
+      return repeat ? showFirst(q) : q;
     }
-    const matchEx = () => { const m = matchSet(repeat ? items.filter(metSent) : items, 5); return m.length >= 2 ? { type: "match", items: m, lesson: les } : null; };
+    const matchEx = () => { const m = matchSet(repeat && !letters ? items.filter((it) => answered(it._key)) : items, 5); return m.length >= 2 ? { type: "match", items: m, lesson: les } : null; };
     if (!repeat) {
       // New = not met before in another lesson.
       const met = new Set();
@@ -597,12 +600,13 @@
   const HELPERS = (C.helpers || []).map((h) => ({ ig: h.ig, en: h.en, ex: h.from, _key: h.ig })).sort((a, b) => toksOf(b.ig).length - toksOf(a.ig).length); // longest first
   const MAX_HELPERS = 2; // new helper cards per level
   const BUILDS = new Set(["bank", "fill-blank", "type", "listen-tap", "bank-en", "pattern"]); // the learner puts the sentence together
-  function shownSoFar() {
+  // hide: keys whose card is still to come in this level, so they do not count yet.
+  function shownSoFar(hide) {
     const words = new Set([strictKey("Igbo")]), shown = new Set(), helpers = new Set(HELPERS.filter((h) => S.words[h._key]));
     // plan: the new helper cards this level may show
     const k = { shown, helpers, plan: new Set() };
     k.meet = (it) => { shown.add(it._key); [it.ig, ...(it.alt || [])].map(toksOf).forEach((t) => { if (t.length <= 2) t.forEach((w) => words.add(w)); }); };
-    Object.keys(S.words).forEach((key) => { const v = itemIndex[key]; if (v && !v.section.reference) k.meet(v.item); }); // helper keys have no item; the letter "a" is not the word
+    Object.keys(S.words).forEach((key) => { const v = itemIndex[key]; if (v && !v.section.reference && !hide?.has(key)) k.meet(v.item); }); // helper keys have no item; the letter "a" is not the word
     // The share of a sentence's words that are known, or sit inside a helper phrase that is known or in `extra`, and the extra cards that takes.
     k.cover = (it, extra) => {
       const t = toksOf(it.ig), ok = t.map((w) => words.has(w)), cards = [];
@@ -630,17 +634,21 @@
     };
     return k;
   }
-  // Daily test, practice and repeats ask learned items. A lesson finished long ago can hold a sentence added since: its card comes first.
-  const metSent = (it) => !isSent(it) || !!S.words[it._key];
+  // Daily test, practice and repeats ask learned items. A lesson finished long ago can hold an item added since: its card comes first, then "what does it mean?".
   function showFirst(q) {
     const seen = new Set();
-    return q.flatMap((e) => { const it = e.item; if (!it || metSent(it) || seen.has(it)) return [e]; seen.add(it); return [Object.assign(mk("intro", it, null, it._ctx.les), { noCount: true }), e]; });
+    return q.flatMap((e) => {
+      const it = e.item;
+      if (!it || e.letters || answered(it._key) || seen.has(it)) return [e];
+      seen.add(it);
+      return [mk("intro", it, null, it._ctx.les), Object.assign(e, { type: pick(["mc-ig2en", "mc-en2ig"], 1)[0], hard: false })];
+    });
   }
 
   /* ───────────── level builder (WP B) ───────────── */
   // Exercise instruction texts (fixed catalogue).
   const INSTR = {
-    "new-word": "Select the correct meaning", "mc-ig2en": "Select the correct meaning", "mc-en2ig": "Select the correct Igbo",
+    "mc-ig2en": "Select the correct meaning", "mc-en2ig": "Select the correct Igbo",
     "bank": "Translate this sentence", "type": "Write this in Igbo", "match": "Tap the pairs", "speak": "Speak this sentence",
     "fill-blank": "Fill in the blank",
     "bank-en": "Write this in English", "listen-tap": "Tap what you hear", "listen-mc": "What did you hear?",
@@ -650,7 +658,7 @@
   const EXT = {};
   // k: what has been shown (a level passes its own; daily test, practice and review use the saved progress).
   const typeOpts = (it, k) => { const n = wordCount(it.ig), b = it.ig.includes("…"); return { bank: n >= 2 && n <= 8 && !b, type: n <= 6 && !b && (n < 3 || (k || shownSoFar()).fits("type", it, it._ctx.les)), "fill-blank": n >= 3 && n <= 8 && !b }; };
-  const isMcType = (t) => t.startsWith("mc") || t === "new-word" || t === "fill-blank";
+  const isMcType = (t) => t.startsWith("mc") || t === "fill-blank";
 
   /* ───────────── new exercise types (WP G): listen-mc, listen-tap, bank-en, pattern — all registered in EXT ───────────── */
   const hasAudio = (it) => !!audioFor(it);
@@ -770,16 +778,16 @@
     },
     bind() { bindMc(); }
   };
-  const isNewCard = (e) => e.type === "new-word" || e.type === "intro";
-  // Another question on the same item stays when this one goes (the first showing of a new item is not one).
-  const spare = (body, e) => body.some((x) => x !== e && x.item === e.item && !isNewCard(x) && !x.first);
+  const isCard = (e) => e.type === "intro"; // a card shows an item; everything else asks
+  // Another question on the same item stays when this one goes.
+  const spare = (body, e) => body.some((x) => x !== e && x.item === e.item && !isCard(x));
   // Swap some planned exercises for the new types (same items, so counts stay at <= 12 + HARD). Never twice for one exercise.
   function applyExtras(body, key, les, mkx, lv) {
     const plan = key === "meet" || key === "practise" ? { lmc: 1, ben: 1 } : key === "build" ? { ltap: 1, lmc: 1, ben: 1, pat: 1 } : key === "recap" ? { ltap: 2 } : { ltap: 1, ben: 1 };
     const conv = (n, to, ok, from) => { let c = 0; from.forEach((src) => body.forEach((e) => { if (c < n && e.type === src && !e.hard && !e.prev && !e.xconv && e.item && ok(e.item)) { e.type = to; e.xconv = true; c++; } })); };
     if (plan.pat) {
       const pt = findPattern(les);
-      if (pt && lv.can(pt.target)) { const ex = Object.assign(mkx("pattern", pt.target), { pat: pt, xconv: true }), at = body.findIndex((e) => (e.type === "fill-blank" || e.type === "bank") && !e.hard && !e.xconv && !e.prev && (e.item === pt.target || spare(body, e))); if (at >= 0) body[at] = ex; else if (body.length < lv.room) body.push(ex); }
+      if (pt && lv.focus.includes(pt.target) && lv.can(pt.target)) { const ex = Object.assign(mkx("pattern", pt.target), { pat: pt, xconv: true }), at = body.findIndex((e) => (e.type === "fill-blank" || e.type === "bank") && !e.hard && !e.xconv && !e.prev && (e.item === pt.target || spare(body, e))); if (at >= 0) body[at] = ex; else if (body.length < lv.room) body.push(ex); }
     }
     if (plan.ltap) conv(plan.ltap, "listen-tap", (it) => okListenTap(it) && lv.can(it), ["bank", "fill-blank", "type"]);
     if (plan.lmc) conv(plan.lmc, "listen-mc", okListenMc, ["mc-ig2en", "mc-en2ig", "fill-blank"]);
@@ -806,7 +814,8 @@
   function altType(ex) {
     const it = ex.item, les = it._ctx.les;
     if (les.type === "letters") return ex.type === "mc-lhear" && letterWord(it) ? "mc-lword" : "mc-lhear";
-    const o = typeOpts(it), same = ex.type === "new-word" ? "mc-ig2en" : ex.type;
+    if (les.lessonMode === "read") return ex.type === "mc-ig2en" ? "mc-en2ig" : "mc-ig2en"; // never built or typed
+    const o = typeOpts(it), same = ex.type;
     const c = ["mc-ig2en", "mc-en2ig", "listen-mc", "bank", "type", "fill-blank"].filter((t) => t !== same && (t === "listen-mc" ? okListenMc(it) : t.startsWith("mc") || o[t]) && !ex.no?.includes(t));
     return c.length ? pick(c, 1)[0] : same;
   }
@@ -814,9 +823,9 @@
   const VARIES = new Set(["mc-ig2en", "mc-en2ig", "listen-mc", "bank", "type", "fill-blank"]);
   function vary(ex, before) {
     const last = before.filter((e) => e.type !== "card").slice(-3);
-    if (VARIES.has(ex.type) && !ex.first && notLetters(ex.item) && last.length === 3 && last.every((e) => e.type === ex.type)) ex.type = altType(ex);
+    if (VARIES.has(ex.type) && notLetters(ex.item) && last.length === 3 && last.every((e) => e.type === ex.type)) ex.type = altType(ex.first ? { ...ex, no: [...(ex.no || []), ...BUILDS] } : ex); // a first question stays recognition
   }
-  const metBefore = (les) => { const met = new Set(); Object.values(itemIndex).forEach((v) => { if (v.lesson !== les && S.words[v.item._key]) met.add(shown(v.item.ig)); }); return met; };
+  const metBefore = (les) => { const met = new Set(); Object.values(itemIndex).forEach((v) => { if (v.lesson !== les && !v.section.reference && answered(v.item._key)) met.add(shown(v.item.ig)); }); return met; };
   // A "sentence" is an existing item of 3+ words (no gaps). Pools use 3-8 words so the bank/typing rules still hold.
   const isSent = (it) => !it.ig.includes("…") && wordCount(it.ig) >= 3;
   const SENT_TYPES = ["bank", "type", "fill-blank", "mc-ig2en", "mc-en2ig", "listen-tap", "listen-mc", "bank-en", "pattern", "speak"];
@@ -831,7 +840,7 @@
     const si = C.sections.indexOf(sec), at = sec.lessons.indexOf(les);
     const mine = new Set(les.items.flatMap((it) => it.ig.split(/\s+/).map(strictKey)));
     const shared = (it) => it.ig.split(/\s+/).filter((w) => mine.has(strictKey(w))).length;
-    const learned = allLessons.flatMap((x) => x.les === les ? [] : itemsOf(x.les)).filter((it) => S.words[it._key] && shared(it));
+    const learned = allLessons.flatMap((x) => x.les === les ? [] : itemsOf(x.les)).filter((it) => answered(it._key) && shared(it));
     const prev = si > 0 ? C.sections[si - 1].lessons.flatMap(itemsOf) : [];
     const tiers = [les._sent || [], focus, sec.lessons.slice(0, at).flatMap(itemsOf), learned.sort((a, b) => shared(b) - shared(a)), prev.concat(sec.lessons.slice(at + 1).flatMap(itemsOf))];
     return [...new Set(tiers.flatMap((t, k) => k === 3 ? fresh(t.filter(ok)) : order(t)))];
@@ -839,15 +848,15 @@
   // Aim for sentences, with those the learner is ready for: swap repeated single words for them. No minimum: without any, the level stays with words.
   function addSentences(body, hard, key, pool, lv) {
     const need = key === "recap" ? 4 : key === "meet" || key === "build" ? 2 : 0;
-    const all = () => body.concat(hard), count = () => all().filter(isSentEx).length;
+    const all = () => body.concat(hard).filter((e) => !isCard(e)), count = () => all().filter(isSentEx).length;
     // Sentence-led: aim for 50% in Build, 60% in Recap.
     const share = key === "recap" ? 0.6 : key === "build" ? 0.5 : 0, goal = () => Math.max(need, Math.ceil(share * all().length));
     const prefs = key === "recap" ? ["type", "bank", "fill-blank"] : key === "build" ? ["bank", "fill-blank", "type"] : ["bank", "fill-blank", "mc-ig2en"];
-    const single = (e) => e.item && !e.first && !e.prev && !isSentEx(e) && !["new-word", "intro", "speak", "match"].includes(e.type) && wordCount(e.item.ig) < 3;
+    const single = (e) => e.item && !e.first && !e.prev && !isSentEx(e) && !["intro", "speak", "match"].includes(e.type) && wordCount(e.item.ig) < 3;
     let added = 0;
     for (const it of pool) {
       if (!need || count() >= goal()) return;
-      if (all().some((e) => e.item === it && !isNewCard(e))) continue; // a sentence at most once per level; its card is not a repeat
+      if (all().some((e) => e.item === it && !e.first)) continue; // a sentence at most once per level, after its first question
       const o = lv.opts(it);
       const types = (key !== "meet" && added % 2 && okListenTap(it) && lv.can(it) ? ["listen-tap"] : []).concat(prefs, "mc-ig2en").filter((t) => t.startsWith("mc") || o[t] || t === "listen-tap");
       // a single-word HARD item (its word still has a question) becomes a typed/bank sentence first: Duolingo's hard exercises are sentences
@@ -858,19 +867,28 @@
       added++;
     }
   }
-  // A sentence at most once per level: a repeat is swapped for an unused sentence of the pool, else dropped (the first use stays) while the level keeps 10+ exercises.
+  // A sentence at most once per level: a repeat is swapped for an unused sentence of the pool, else dropped (the first use stays) while the level keeps 10+ cards and questions, 8+ of them questions.
   function dedupeSentences(body, hard, pool, lv) {
     const seen = new Set(), can = (t, p) => t.startsWith("mc") || (BUILDS.has(t) && !lv.can(p) ? false : t === "listen-tap" ? okListenTap(p) : t === "listen-mc" ? okListenMc(p) : t === "bank-en" ? okBankEn(p) : t === "speak" ? hasAudio(p) : lv.opts(p)[t]);
     [body, hard].forEach((list) => {
       for (let k = 0; k < list.length; k++) {
         const e = list[k];
-        if (!isSentEx(e) || e.first || e.type === "pattern" || !seen.has(e.item)) { if (e.item && !isNewCard(e) && !e.first) seen.add(e.item); continue; }
-        const used = new Set(body.concat(hard).filter((x) => !isNewCard(x)).map((x) => x.item)); let c = null, t = null; // same type if the pool allows it, else a plain sentence type
+        if (!isSentEx(e) || e.first || e.type === "pattern" || !seen.has(e.item)) { if (e.item && !isCard(e) && !e.first) seen.add(e.item); continue; }
+        const used = new Set(body.concat(hard).filter((x) => !isCard(x) && !x.first).map((x) => x.item)); let c = null, t = null; // same type if the pool allows it, else a plain sentence type
         for (t of [e.type, ...(e.hard ? ["type", "bank"] : ["bank", "fill-blank", "mc-ig2en"])]) if ((c = pool.find((p) => !seen.has(p) && !used.has(p) && can(t, p)))) break;
         if (c) { list[k] = Object.assign(mk(t, c, c._ctx.sec, c._ctx.les), e.hard ? { hard: true } : {}); seen.add(c); }
-        else if (body.length + hard.length > 10) list.splice(k--, 1);
+        else if (body.length + hard.length > 10 && body.concat(hard).filter((x) => !isCard(x)).length > 8) list.splice(k--, 1);
       }
     });
+  }
+  // Each card comes before the questions on its item, with at most two items shown and not asked yet.
+  function cardGate(cards) {
+    const hidden = new Set(cards), open = new Set();
+    return {
+      open,
+      ready: (e) => isCard(e) ? open.size < 2 : !hidden.has(e.item),
+      place: (e) => { if (isCard(e)) { hidden.delete(e.item); open.add(e.item); } else open.delete(e.item); return [e]; }
+    };
   }
   function buildLevel(sec, les, key) {
     const keys = levelsFor(les), idx = Math.max(0, keys.indexOf(key)), g = groupsFor(les), items = les.items;
@@ -878,24 +896,26 @@
     const newGroup = single ? items : idx === 0 ? g.A : idx === 1 ? g.B : [];
     let focus = idx === 0 ? (single ? items : g.A) : items;
     const rec = S.levels[les.id] || {};
-    const missed = idx > 0 ? (rec.carry || []).map((k) => itemIndex[k] && itemIndex[k].item).filter((it) => it && it._ctx.les === les && S.words[it._key]) : [];
+    const missed = idx > 0 ? (rec.carry || []).map((k) => itemIndex[k] && itemIndex[k].item).filter((it) => it && it._ctx.les === les && answered(it._key)) : [];
     if (les.type === "letters") return buildLesson(sec, les);
     const met = metBefore(les);
     const mkx = (type, it, extra) => Object.assign(mk(type, it, sec, les), extra || {});
     // Listen & read lessons: card + meaning, per level (new cards for this level's group, then meaning questions).
     if (les.lessonMode === "read") {
-      const q = newGroup.map((it) => mkx("intro", it));
-      shuffle(focus).forEach((it) => q.push(mkx("mc-ig2en", it)));
+      const cards = newGroup.concat(focus.filter((it) => !newGroup.includes(it) && !answered(it._key)));
+      const q = cards.map((it) => mkx("intro", it));
+      shuffle(focus).sort((a, b) => cards.includes(b) - cards.includes(a)).forEach((it) => q.push(mkx("mc-ig2en", it)));
       missed.slice(0, 3).forEach((it) => q.push(mkx("mc-ig2en", it, { prev: true })));
-      return smooth(q).slice(0, 15);
+      return smooth(q.slice(0, CAP), cardGate(cards));
     }
-    // New items: this level's group, then any earlier item without a record (added to a lesson finished long ago). They come first; what does not fit waits.
-    const fresh = newGroup.concat(focus.filter((it) => !newGroup.includes(it) && !S.words[it._key])).slice(0, Math.max(5, newGroup.length));
-    focus = focus.filter((it) => S.words[it._key] || fresh.includes(it));
-    const now = shownSoFar(), end = shownSoFar(); // what has been shown at this point of the queue, and by the end of it
+    // This level's group, then any earlier item never answered (added to a lesson finished long ago). They come first; what does not fit waits.
+    const fresh = newGroup.concat(focus.filter((it) => !newGroup.includes(it) && !answered(it._key))).slice(0, Math.max(5, newGroup.length));
+    focus = focus.filter((it) => answered(it._key) || fresh.includes(it));
+    const isNew = (it) => !answered(it._key) && !met.has(shown(it.ig)), hide = new Set(fresh.filter(isNew).map((it) => it._key));
+    const now = shownSoFar(hide), end = shownSoFar(hide); // what has been shown at this point of the queue, and by the end of it
     now.plan = end.plan;
     fresh.filter((it) => !isSent(it)).forEach(end.meet);
-    const ownCard = new Set(fresh.filter((it) => isSent(it) && !now.shown.has(it._key) && !end.usable(it))); // sentences that hold words never shown
+    const cards = new Set(fresh.filter((it) => isNew(it) || (isSent(it) && !now.shown.has(it._key) && !end.usable(it)))); // new items, and sentences met elsewhere that hold words never shown
     fresh.forEach(end.meet);
     const carry = missed.filter((it) => les.items.includes(it) || end.usable(it)).slice(0, 3); // a missed extra sentence waits in rec.carry until its words are shown
     const pool = sentencePool(sec, les, focus, end.usable);
@@ -907,9 +927,11 @@
     const pass = (list, prefs, max) => list.slice(0, max || 5).forEach((it, k) => norm.push(take(it, (Array.isArray(prefs[0]) ? prefs[k % prefs.length] : prefs).concat("mc-en2ig"))));
     const freshFirst = shuffle(focus).sort((a, b) => fresh.includes(b) - fresh.includes(a)); // every new item gets a question
     const matchEx = () => { const m = matchSet(focus, 5); if (m.length >= 2) norm.push({ type: "match", items: m, lesson: les }); };
-    fresh.forEach((it) => norm.push(Object.assign(ownCard.has(it) ? mkx("intro", it) : met.has(shown(it.ig)) ? take(it, ["mc-ig2en"]) : mkx("new-word", it), { first: true, xconv: true })));
+    // Cards, then the first question on every fresh item: always recognition. No later step changes or drops these.
+    cards.forEach((it) => norm.push(mkx("intro", it)));
+    fresh.forEach((it) => { const t = okListenMc(it) && Math.random() < 1 / 3 ? "listen-mc" : choices()[0]; used.set(it, new Set([t])); norm.push(mkx(t, it, { first: true, xconv: true })); });
     if (key === "meet" || key === "practise") {
-      pass(freshFirst, [["bank"], ["fill-blank", "bank"]], 6); matchEx(); shuffle(focus).forEach((it, k) => norm.push(take(it, k % 2 ? ["fill-blank", "mc-ig2en", "mc-en2ig"] : ["mc-ig2en", "mc-en2ig", "fill-blank"])));
+      matchEx(); pass(freshFirst, [["bank"], ["fill-blank", "bank"]], 6); shuffle(focus).forEach((it, k) => norm.push(take(it, k % 2 ? ["fill-blank", "mc-ig2en", "mc-en2ig"] : ["mc-ig2en", "mc-en2ig", "fill-blank"])));
     } else if (key === "build") {
       pass(freshFirst, [["fill-blank", "bank"], ["bank", "fill-blank"], ["type", "bank"], ["bank", "type"]]); matchEx(); pass(shuffle(focus), [["type", "fill-blank", "bank"], ["bank", "type"], ["fill-blank", "type"]]);
     } else if (key === "produce") {
@@ -924,27 +946,29 @@
       const o = opts(it);
       hard.push(mkx((early ? ["bank", "type"] : ["type", "bank"]).find((t) => o[t]) || "mc-en2ig", it, { hard: true }));
     }
-    const space = Math.min(12, CAP - nHard - end.plan.size); // helper cards count in the 15
+    const space = CAP - nHard - end.plan.size; // cards count in the 15
     carry.splice(Math.max(0, space - 2 * fresh.length)); // the rest stays in rec.carry for the next level
-    const room = space - carry.length, lv = { room, can, opts };
+    const room = space - carry.length, lv = { room, focus, can, opts };
     let body = norm.slice(0, room);
-    if (S.speakOn && key !== "meet" && Math.random() < 0.25) { const c = body.filter((e) => e.item && !e.first && audioFor(e.item)); if (c.length) pick(c, 1)[0].type = "speak"; }
+    if (S.speakOn && key !== "meet" && Math.random() < 0.25) { const c = body.filter((e) => e.item && !e.first && !isCard(e) && audioFor(e.item)); if (c.length) pick(c, 1)[0].type = "speak"; }
     applyExtras(body, key, les, mkx, lv); addSentences(body, hard, key, pool, lv); dedupeSentences(body, hard, pool, lv);
-    const firsts = new Map(body.filter((e) => e.first).map((e) => [e.item, e]));
+    const gate = cardGate(cards), past = [], cardsInRow = () => { let n = 0; while (n < past.length && isCard(past[past.length - 1 - n])) n++; return n; };
+    const helpersFor = (e) => isCard(e) || now.fits(e.type, e.item, les, []) ? [] : now.cover(e.item).cards;
     const ready = (e) => {
-      if (e.type === "intro") return true;
+      if (isCard(e)) return gate.ready(e) && cardsInRow() < 2;
       if (e.type === "match") return e.items.every((it) => now.shown.has(it._key));
-      return (!les.items.includes(e.item) || now.shown.has(e.item._key) || firsts.get(e.item) === e) && now.fits(e.type, e.item, les);
+      return gate.ready(e) && (e.first || (!gate.open.has(e.item) && (!les.items.includes(e.item) || now.shown.has(e.item._key)))) && now.fits(e.type, e.item, les) && cardsInRow() + helpersFor(e).length <= 2;
     };
-    const past = [], tooSoon = (it) => [...BUILDS].filter((t) => !now.fits(t, it, les, []));
+    const tooSoon = (it) => [...BUILDS].filter((t) => !now.fits(t, it, les, []));
     const place = (e) => {
       if (!e.item) { past.push(e); return [e]; }
       e.no = tooSoon(e.item); vary(e, past);
-      const cards = e.type === "intro" || now.fits(e.type, e.item, les, []) ? [] : now.cover(e.item).cards; // just before the sentence that needs them
-      cards.forEach((h) => now.helpers.add(h));
+      const helpers = helpersFor(e); // just before the sentence that needs them
+      helpers.forEach((h) => now.helpers.add(h));
+      gate.place(e);
       e.no = tooSoon(e.item); // a mistake on it does not come back as these
       now.meet(e.item);
-      const add = [...cards.map((h) => mkx("intro", h, { noCount: true })), e];
+      const add = [...helpers.map((h) => mkx("intro", h)), e];
       past.push(...add);
       return add;
     };
@@ -953,9 +977,11 @@
     const out = body.slice();
     lastSent[les.id] = new Set(body.concat(hard).filter(isSentEx).map((e) => e.item.ig));
     const lastItem = body.length ? body[body.length - 1].item : null;
+    hard.sort((a, b) => helpersFor(a).length - helpersFor(b).length);
     if (hard.length > 1 && hard[0].item === lastItem) hard.push(hard.shift());
-    if (key === "recap") out.unshift({ type: "card", text: "Try the hardest exercises from this level!" });
-    else if (hard.length) out.push({ type: "card", text: "Let's make this a bit harder!" });
+    // These say nothing about Igbo, so they give way to two phrase cards: never three screens without a question.
+    if (key === "recap") { if (!out.slice(0, 2).every(isCard)) out.unshift({ type: "card", text: "Try the hardest exercises from this level!" }); }
+    else if (hard.length && helpersFor(hard[0]).length < 2) out.push({ type: "card", text: "Let's make this a bit harder!" });
     hard.forEach((h) => out.push(...place(h)));
     return out;
   }
@@ -1010,7 +1036,7 @@
   // "n/N" over the planned exercises only (cards and review items are not counted), plus "+k" while in the review items.
   function countText() {
     let base = 0, pos = 0, ext = 0;
-    R.queue.forEach((q, k) => { if (q.type === "card" || q.noCount) return; if (q.extra) { if (k <= R.i) ext++; } else { base++; if (k <= R.i) pos++; } });
+    R.queue.forEach((q, k) => { if (q.type === "card" || isCard(q) || q.noCount) return; if (q.extra) { if (k <= R.i) ext++; } else { base++; if (k <= R.i) pos++; } });
     return Math.max(1, pos) + "/" + base + (ext ? " +" + ext : "");
   }
   const letterHintHtml = (it) => `<span class="text-gloss">${esc(String(it.en).replace(/^[a-z]+ '[^']*' — /, ""))}</span>`;
@@ -1043,7 +1069,6 @@
     const btn = (id, label, extra) => `<button class="mi-btn mi-btn--block text-button${extra ? " " + extra : ""}" id="${id}">${label}</button>`;
     let body = "", foot = btn("check", "Check").replace(">Check", " disabled>Check");
     const badges = [];
-    if (ex.type === "new-word" && !ex.reviewEx && !ex.prev) badges.push(["new", "New word"]);
     if (ex.type === "pattern" && !ex.reviewEx) badges.push(["new", "New pattern"]);
     if (ex.hard) badges.push(["hard", "Hard"]);
     if (ex.prev || ex.reviewEx) badges.push(["prev", "Previous mistake"]);
@@ -1092,13 +1117,12 @@
       body = `${head(INSTR["fill-blank"])}<div class="mi-prompt-word">${enPromptHtml(it.en)}</div>
         <p class="mi-fill mi-ig text-word">${toks.map((t, j) => j === k ? '<span class="mi-blank" aria-label="blank">&nbsp;</span>' : esc(t)).join(" ")}</p>
         ${mcMarkup(opts, true)}`;
-    } else if (ex.type === "mc-ig2en" || ex.type === "mc-en2ig" || ex.type === "new-word") {
+    } else if (ex.type === "mc-ig2en" || ex.type === "mc-en2ig") {
       const it = ex.item, toEn = ex.type !== "mc-en2ig";
       const field = toEn ? "en" : "ig";
-      const opts = shuffle([it, ...distract(it, field, ex.type === "new-word" ? 2 : 3)]);
+      const opts = shuffle([it, ...distract(it, field, 3)]);
       R.state.correct = it[field];
       const label = ex.letters ? (toEn ? "What sound does this letter make?" : "Which letter is this?") : INSTR[ex.type];
-      if (ex.type === "new-word") foot = btn("check", "Check").replace(">Check", " disabled>Check") + `<button class="mi-btn mi-btn--secondary mi-btn--block text-button mi-mt-2" id="showme" type="button">Show me</button>`;
       body = `${head(label)}
         <div class="mi-prompt-word">${toEn ? `<span class="text-word mi-ig">${esc(it.ig)}</span>` + listen(it) + flag(it) : enPromptHtml(it.en)}</div>
         ${mcMarkup(opts.map((o) => o[field]), !toEn)}`;
@@ -1146,8 +1170,8 @@
     window.scrollTo(0, 0);
     stopAudio();
     bindStep(ex);
-    // "Hear it first": auto-play once on new-word cards and speaking prompts.
-    if (S.autoAudio && (ex.type === "intro" || ex.type === "new-word" || ex.type === "speak" || ex.type === "mc-lhear" || ex.type === "listen-mc" || ex.type === "listen-tap")) {
+    // "Hear it first": auto-play once on new cards and speaking prompts.
+    if (S.autoAudio && (ex.type === "intro" || ex.type === "speak" || ex.type === "mc-lhear" || ex.type === "listen-mc" || ex.type === "listen-tap")) {
       const a = audioFor(ex.item), btn = app.querySelector(".mi-runner-body button[data-audio]");
       if (a) setTimeout(() => { if (R && R.queue[R.i] === ex && !R.state.answered && !ex.noAudio) playClip(a.file, btn, true); }, durBase());
     }
@@ -1170,8 +1194,6 @@
     if (isMcType(ex.type)) {
       R.state.solution ||= ex.item[ex.type === "mc-en2ig" ? "ig" : "en"];
       bindMc();
-      const sm = document.getElementById("showme");
-      if (sm) sm.onclick = () => showMe(ex); // NEW WORD hint: reveals the answer, counts as seen, not an error
       if (ex.type === "mc-lhear") { const sk = document.getElementById("skip-listen"); if (sk) sk.onclick = () => { stopAudio(); showLetterHint(ex); }; }
     }
     if (ex.type === "type") {
@@ -1390,37 +1412,19 @@
     const praise = pick(["Ọ dị mma! (Good!)", "Jisie ike! (Well done!)", "Ezigbo! (Excellent!)", "Correct!"], 1)[0];
     const msg = ok ? (almost ? almost.replace(/[:\s]+$/, "") : praise) : "Not quite.";
     const showSol = !ok || almost;
-    const it = ex.item, isNew = ex.type === "new-word";
+    const it = ex.item;
     // Answer line: the Igbo in mi-ig 600 with a replay speaker; when right, "X means Y".
     const sol = showSol ? `Correct answer: <span class="${solution === it.ig ? "mi-ig " : ""}mi-ig-em">${esc(solution)}</span>`
       : `<span class="mi-ig mi-ig-em">${esc(it.ig)}</span> means ${esc(it.en)}`;
     foot.innerHTML = `<p class="mi-sheet-head text-heading"><span class="mi-sheet-mark">${ok ? ICON.check : ICON.close}</span>${esc(msg)}</p>
       <div class="mi-sheet-sol text-body"><span>${sol}</span>${speakerBtn(it, false)}</div>
-      ${isNew && it.ex ? `<p class="mi-sheet-note text-caption">Example: <span class="mi-ig mi-ig-em">${esc(it.ex)}</span></p>` : ""}
-      ${isNew && it.note ? `<p class="mi-sheet-note mi-sheet-tip text-caption"><b>Tip:</b> ${esc(it.note)}</p>` : ""}
-      ${!ok && !isNew && (it.note || (ex.lesson && ex.lesson.tip)) ? `<p class="mi-sheet-note mi-sheet-tip text-caption"><b>Tip:</b> ${esc(shortTip(it.note || ex.lesson.tip))}</p>` : ""}
+      ${!ok && (it.note || (ex.lesson && ex.lesson.tip)) ? `<p class="mi-sheet-note mi-sheet-tip text-caption"><b>Tip:</b> ${esc(shortTip(it.note || ex.lesson.tip))}</p>` : ""}
       ${it.unsure ? `<p class="mi-sheet-note text-caption">${flagHtml(true)} Still being checked with a native speaker.</p>` : ""}
       <button class="mi-btn mi-btn--block text-button${ok ? "" : " mi-btn--danger"}" id="cont">Continue</button>`;
     const cont = document.getElementById("cont");
     cont.focus();
     cont.onclick = () => { R.i++; renderStep(); };
     save(() => grade(ex.item._key, ok));
-  }
-
-  function showMe(ex) {
-    if (R.state.answered) return;
-    R.state.answered = true;
-    app.querySelectorAll(".mi-choices .mi-choice").forEach((b) => {
-      b.disabled = true;
-      if (b.dataset.v === R.state.correct) { b.classList.add("is-correct"); b.insertAdjacentHTML("beforeend", `<span class="mi-choice-mark">${ICON.check}</span>`); }
-    });
-    const it = ex.item, foot = document.getElementById("foot");
-    foot.className = "mi-sheet"; foot.setAttribute("role", "status");
-    foot.innerHTML = `<div class="mi-sheet-sol text-body"><span><span class="mi-ig mi-ig-em">${esc(it.ig)}</span> means ${esc(it.en)}</span>${speakerBtn(it, false)}</div>
-      ${it.ex ? `<p class="mi-sheet-note text-caption">Example: <span class="mi-ig mi-ig-em">${esc(it.ex)}</span></p>` : ""}
-      ${it.note ? `<p class="mi-sheet-note mi-sheet-tip text-caption"><b>Tip:</b> ${esc(it.note)}</p>` : ""}
-      <button class="mi-btn mi-btn--block text-button" id="cont">Continue</button>`;
-    const cont = document.getElementById("cont"); cont.focus(); cont.onclick = () => { R.i++; renderStep(); };
   }
 
   function finishRun() {
@@ -1595,7 +1599,7 @@
       const t = fresh.length ? pick(fresh.slice(0, 3), 1)[0] : (c[0] || "mc-ig2en");
       u.add(t); used.set(it, u); return t;
     };
-    if (!review) { const m = matchSet(pool.filter(metSent), 4); if (m.length >= 3) q.push({ type: "match", items: m, lesson: m[0]._ctx.les }); }
+    if (!review) { const m = matchSet(pool.filter((it) => answered(it._key)), 4); if (m.length >= 3) q.push({ type: "match", items: m, lesson: m[0]._ctx.les }); }
     const n = review ? 15 : 11, chosen = wsample(pool, n);
     chosen.forEach((it, k) => { const hard = review && k >= n - 4; q.push(mkx(pickType(it, review), it, hard ? { hard: true } : null)); });
     return showFirst(smooth(q));
@@ -2016,13 +2020,13 @@
   function planListen(pool, sec) {
     const greet = units.get("greetings"), t0 = today(), isDue = (w) => !(w.due > t0), long = (t) => wordCount(t.ig) > 3;
     const by = (f) => (a, b) => f(a) - f(b); // the pool is shuffled, so ties stay random
-    const rank = (t) => { const w = S.words[t.key]; return (w ? w.s <= 2 && isDue(w) ? 0 : 2 + w.s : 1) * 2 + long(t); };
+    const rank = (t) => { const w = answered(t.key) && S.words[t.key]; return (w ? w.s <= 2 && isDue(w) ? 0 : 2 + w.s : 1) * 2 + long(t); };
     const review = (t) => !isDue(S.words[t.key]) * 4 + (t.sec !== sec) * 2 + long(t);
     const deck = [], same = (a, b) => strictKey(a.ig) === strictKey(b.ig) || enForms(a.en).some((e) => enForms(b.en).includes(e));
     const take = (from, n) => from.forEach((t) => { if (deck.length < n && !deck.some((d) => same(d, t))) deck.push(t); });
     const fresh = [...new Set([sec, greet, ...path])].flatMap((s) => pool.filter((t) => t.sec === s).sort(by(rank)));
     take(fresh, 5);
-    take(pool.filter((t) => S.words[t.key]).sort(by(review)), 8);
+    take(pool.filter((t) => answered(t.key)).sort(by(review)), 8);
     let revisit = deck.length - 5;
     if (revisit < 3) {
       if (revisit === 2) deck.splice(4, 1);
@@ -2567,6 +2571,6 @@
     if (!document.hidden && syncFromStorage()) onExternalSync();
   });
   window.addEventListener("pagehide", interruptListen);
-  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { listenPool, planListen, startListen, listenAct, leaveRun, playClip, stopAudio, units, nextSkill, okState, typedGrade, grade, save, liveStreak, markActive, finishRun, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, buildReview, buildLesson, altType, submit, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx, dlgTf, plain, enOverlap, numVal });
+  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { learnedItems, listenPool, planListen, startListen, listenAct, leaveRun, playClip, stopAudio, units, nextSkill, okState, typedGrade, grade, save, liveStreak, markActive, finishRun, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, buildReview, buildLesson, altType, submit, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx, dlgTf, plain, enOverlap, numVal });
   renderRoute();
 })();
