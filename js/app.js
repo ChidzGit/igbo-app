@@ -912,7 +912,10 @@
     renderStep();
   }
   function leaveRun() {
-    if (R && (R.i > 0 || R.state.answered) && !confirm("Quit? Your progress in this lesson will be lost.")) return false;
+    if (R?.mode === "listen") {
+      if (LISTEN_STEPS[R.phase]) { holdListen("paused"); return false; } // Back pauses first, then leaves
+      endListen();
+    } else if (R && (R.i > 0 || R.state.answered) && !confirm("Quit? Your progress in this lesson will be lost.")) return false;
     R?.stopMic?.();
     R = null;
     return true;
@@ -936,6 +939,7 @@
   const levelName = (key) => (LEVEL_DEFS[key] || {}).name || key;
 
   function renderStep() {
+    if (R.mode === "listen") return openListen();
     R.stopMic?.();
     R.stopMic = null;
     let ex = R.queue[R.i];
@@ -1877,8 +1881,32 @@
   }
 
   /* ───────────── Listen and speak: hands-free listening, recall and repeating. Only the streak is saved, at the end ───────────── */
+  // Milliseconds. Every pause length is here.
+  const LISTEN = {
+    between: 1200,                                          // first model to second model
+    recall: 5500, recallWord: 1000, recallMax: 10000,       // silence to remember: first word, each further word, longest
+    shortDeck: 1500,                                        // extra per recall with six phrases
+    repeat: 3500, repeatWord: 500, repeatMax: 6000,         // silence to say it again
+    more: 5000,                                             // the More time button
+    voice: 8000, check: 12000,                              // give up on the English voice, on checking recordings
+    tap: 350                                                // ignore the second half of a double tap after the buttons change
+  };
+  const recallMs = (t) => Math.min(LISTEN.recallMax, LISTEN.recall + LISTEN.recallWord * (wordCount(t.ig) - 1)) + (R.deck.length < 8 ? LISTEN.shortDeck : 0);
+  const repeatMs = (t) => Math.min(LISTEN.repeatMax, LISTEN.repeat + LISTEN.repeatWord * (wordCount(t.ig) - 1));
   // Turn order. A–E are new here (A–F in a six-phrase deck), X–Z were practised before. Gaps between turns of a phrase grow.
   const LISTEN_ORDER = { 8: ["ABCDEXYZ", "ABABCXDACBYDEXZCEYDZAEBXCYZDE"], 6: ["ABCDEF", "ABACBADCDBEADCEFBDFEACFDBE"] };
+  // phase: icon, label, instruction, second button and its icon
+  const LISTEN_STEPS = {
+    hear: ["phones", "Listen", "Listen twice.", "Play again", "replay"],
+    repeat: ["say", "Repeat", "Say it again.", "Play again", "replay"],
+    recall: ["say", "Your turn", "Say it in Igbo.", "Hear answer", "volume"],
+    reveal: ["volume", "Answer", "Listen to the answer.", "Play again", "replay"]
+  };
+  const LISTEN_STOPS = {
+    paused: ["Paused", "Take your time. We’ll restart this turn."],
+    interrupted: ["Session paused", "Welcome back. We’ll restart this turn."],
+    failed: ["Sound unavailable", "Check your connection and try this turn again."]
+  };
 
   // Confirmed path phrases with a real recording, under the spelling that was recorded.
   function listenPool() {
@@ -1912,6 +1940,186 @@
       mix: !away.length ? "" : away.every((t) => t.sec === greet) ? "Includes Greetings" : "Includes other units",
       queue: [...order].map((c, i) => { const k = letters.indexOf(c); return { ...deck[k], hear: k < practise && order.indexOf(c) === i }; })
     };
+  }
+
+  function startListen(sec) { startRun({ mode: "listen", sec, from: sec.id, queue: [{}], state: {} }); }
+  function openListen() {
+    const bars = `<span class="waves">${[3, 5, 9, 5, 12, 22, 13, 7, 17, 34, 46, 26, 11, 21, 13, 5, 3].map((h) => `<i style="height:${h}px"></i>`).join("")}</span>`;
+    app.className = "";
+    app.innerHTML = `<section class="listen"><header class="heading"><button class="square" data-act="back" aria-label="Back">${icon("back")}</button>
+      <h1>Listen and speak</h1><span class="position"></span></header><div class="track"><div></div></div>
+      <div class="stage"><div class="sky" aria-hidden="true"><div class="crest">${bars}<div class="emblem">${icon("phones")}</div>${bars}</div></div><div class="copy"></div></div>
+      <footer></footer><div class="sr-only" role="status" aria-atomic="true"></div></section>`;
+    const root = app.querySelector(".listen");
+    root.onclick = listenAct;
+    root.onchange = (e) => { R.english = e.target.checked; }; // the only field is "Read English aloud"
+    stopAudio();
+    window.speechSynthesis?.getVoices(); // the first call only starts loading the list
+    setupListen(R.sec);
+  }
+  // Fetch every clip of the deck first (the service worker keeps them), swapping out any that will not load.
+  async function setupListen(sec) {
+    const run = R, pool = listenPool(), known = new Map();
+    run.check?.abort();
+    const check = run.check = new AbortController(), timer = setTimeout(() => check.abort(), LISTEN.check);
+    const plan = () => Object.assign(run, planListen(pool.filter((t) => known.get(t.file) ?? !check.signal.aborted), sec));
+    Object.assign(run, { sec, ready: false });
+    plan();
+    run.gap = run.deck.length && !pool.some((t) => t.sec === sec) ? "none" : "";
+    for (let todo; !run.gap && (todo = run.deck.filter((t) => !known.has(t.file))).length; plan()) {
+      showListen("start");
+      await Promise.all(todo.map((t) => fetch(t.file, { signal: check.signal }).then((r) => r.ok && r.blob()).then((b) => known.set(t.file, !!b), () => known.set(t.file, false))));
+      if (R !== run || run.check !== check) return;
+    }
+    clearTimeout(timer);
+    if (!run.deck.length) run.gap = "few";
+    run.ready = true;
+    showListen("start");
+  }
+
+  function showListen(phase) {
+    const root = app.querySelector(".listen"), q = (s) => root.querySelector(s), foot = q("footer"), say = q("[role=status]");
+    const step = LISTEN_STEPS[phase], swap = R.phase !== phase && !(step && LISTEN_STEPS[R.phase]), t = R.queue[R.i], unit = esc(R.sec.title);
+    const gold = (act, text) => `<button class="gold" data-act="${act}">${text}${icon("go")}</button>`;
+    const quiet = (act, text) => `<button class="again" data-act="${act}">${text}</button>`;
+    const art = (id) => q(".emblem use").setAttribute("href", "#town-" + id);
+    R.phase = root.dataset.phase = phase;
+    if (swap) R.swapped = performance.now();
+    q(".position").textContent = phase === "start" || phase === "finished" ? "" : `${R.i + 1} / ${R.queue.length}`;
+    q(".track div").style.width = (phase === "start" ? 0 : phase === "finished" ? 100 : R.i / R.queue.length * 100) + "%";
+    if (step) {
+      const [symbol, label, hint, action, glyph] = step;
+      art(symbol);
+      // On recall the answer is nowhere in the page, not even in a label.
+      q(".copy").innerHTML = `<div class="phase"><small>${label}</small></div><div class="phrase">${phase === "recall" ? `<h2>${esc(t.en)}</h2>` : `<h2 lang="ig">${esc(t.ig)}</h2><p class="meaning">${esc(t.en)}</p>`}</div><p class="instruction">${hint}</p>`;
+      if (swap) foot.innerHTML = `<p class="notice"></p><div class="pair"><button data-act="more">${icon("time")}More time</button><button data-act="model"></button></div><button class="gold" data-act="pause">${icon("pause")}Pause</button>`;
+      q("[data-act=model]").innerHTML = icon(glyph) + action;
+      listenNotice();
+      say.textContent = phase === "recall" ? "Your turn. Say this in Igbo." + (R.english && spokenCue(t) ? "" : " " + t.en) : phase === "repeat" ? "Your turn. Say it again." : "";
+    } else if (phase === "start") {
+      const place = placeFor(R.sec.id)?.name, minutes = Math.round(R.queue.reduce((ms, x) => ms + repeatMs(x) + (x.hear ? LISTEN.between + 2200 : recallMs(x) + 1100), 0) / 60000); // a clip lasts about 1.1 s
+      const gap = { none: "No recordings here yet.", few: "Too few recordings available. Connect and try again." }[R.gap] || "";
+      art("phones");
+      say.textContent = gap;
+      q(".copy").innerHTML = `${place ? `<small>${esc(place)}</small>` : ""}<h2>${unit}</h2>` + (gap ? `<p>${gap}</p>` :
+        `<p class="facts">${minutes} min <b>·</b> ${R.practise} to practise${R.revisit ? ` <b>·</b> ${R.revisit} to revisit` : ""}${R.mix ? `<br>${R.mix}` : ""}</p>
+        <p>Listen, then repeat. When you see just the English, try saying it in Igbo.</p><p class="sub">No mic or score. You can answer silently.</p>`);
+      if (R.gap) foot.innerHTML = R.gap === "none" ? gold("greetings", "Practise Greetings") : gold("check", "Try again");
+      else if (!q("footer input")) { // keep the switch in place (and focused) while the recordings are checked
+        foot.innerHTML = `<label class="mi-toggle">Read English aloud<input type="checkbox" role="switch"${R.english ? " checked" : ""}></label><p class="sub">Keep this screen open and unlocked.</p>${gold("begin", "")}`;
+      }
+      if (!R.gap) { const b = q("[data-act=begin]"); b.disabled = !R.ready; b.innerHTML = R.ready ? "Start" + icon("go") : "Checking recordings…"; }
+    } else if (phase === "finished") {
+      const streak = R.saved ? "You kept your streak today." : "Couldn’t save your streak.";
+      art("check");
+      q(".copy").innerHTML = `<small>${unit}</small><h2>Session complete</h2><p>${R.deck.length} phrases practised · ${R.queue.filter((x) => !x.hear).length} turns to recall</p><p class="streak">${icon("fire")}${streak}</p>`;
+      foot.innerHTML = `<div class="recap">${R.deck.map((x) => `<button data-audio="${esc(x.file)}" aria-label="Play ${esc(x.en)}"><span lang="ig">${esc(x.ig)}</span><span>${esc(x.en)}</span>${icon("volume")}</button>`).join("")}</div>${quiet("again", icon("replay") + "Practise again")}${gold("exit", "Done")}`;
+      say.textContent = "Session complete. " + streak;
+    } else {
+      const [title, note] = LISTEN_STOPS[phase];
+      art(phase === "failed" ? "volume" : "pause");
+      q(".copy").innerHTML = `<small>${unit}</small><h2>${title}</h2><p>${note}</p>`;
+      foot.innerHTML = quiet("exit", "End session") + (phase === "failed" ? gold("retry", "Try again") : gold("resume", "Resume"));
+      say.textContent = title;
+    }
+    if (swap) { app.focus({ preventScroll: true }); window.scrollTo(0, 0); }
+  }
+  function listenNotice() {
+    app.querySelector(".listen .notice").textContent = R.extra ? "Take a little longer." : R.warn || "";
+    app.querySelector(".listen [data-act=more]").setAttribute("aria-disabled", String(!!R.extra));
+  }
+
+  // One timer at a time, one clip at a time. stopListen ends them all, so nothing left over can move the session on.
+  let listenTimer = null, speech = null, wake = null;
+  function stopListen() {
+    clearTimeout(listenTimer);
+    R.wait = null;
+    if (speech) { speech = null; window.speechSynthesis.cancel(); }
+    stopAudio();
+  }
+  function endListen() {
+    stopListen();
+    R.check?.abort();
+    wake?.release().catch(() => {}); wake = null;
+  }
+  function holdListen(phase) { endListen(); showListen(phase); }
+  function interruptListen() {
+    if (R?.mode !== "listen") return;
+    if (LISTEN_STEPS[R.phase]) holdListen("interrupted"); else stopAudio();
+  }
+  function keepAwake() {
+    if (!wake) navigator.wakeLock?.request("screen").then((lock) => { if (wake || !LISTEN_STEPS[R?.phase]) lock.release(); else wake = lock; }).catch(() => {});
+  }
+  function silence(ms, then) {
+    R.wait = { then, until: performance.now() + ms + (R.extra ? LISTEN.more : 0) };
+    runWait();
+  }
+  function runWait() {
+    clearTimeout(listenTimer);
+    const { then, until } = R.wait;
+    listenTimer = setTimeout(() => { R.wait = null; then(); }, until - performance.now());
+  }
+  // A name with Igbo letters is never given to an English voice.
+  const spokenCue = (t) => /[^\x00-\x7f‘’“”–—]/.test(t.en) ? "" : t.en.replace(/\s*\/\s*/g, " or ").replace(/\s*[()]\s*/g, ", ");
+  function listenCue(then) {
+    const t = R.queue[R.i], text = spokenCue(t), synth = window.speechSynthesis;
+    if (!R.english || !text) return then();
+    const voice = synth?.getVoices().find((v) => v.localService && /^en([-_]|$)/i.test(v.lang));
+    const fail = () => {
+      R.english = false; R.warn = "English voice unavailable. Read the cue.";
+      listenNotice();
+      if (R.phase === "recall") app.querySelector(".listen [role=status]").textContent = "Your turn. Say this in Igbo. " + t.en;
+      then();
+    };
+    if (!voice) return fail();
+    const u = speech = new SpeechSynthesisUtterance(text);
+    const done = (next) => { if (speech !== u) return; clearTimeout(listenTimer); speech = null; next(); };
+    u.voice = voice; u.lang = voice.lang;
+    u.onend = () => done(then);
+    u.onerror = () => done(fail);
+    listenTimer = setTimeout(() => done(() => { synth.cancel(); fail(); }), LISTEN.voice);
+    synth.speak(u);
+  }
+  function listenTurn() {
+    stopListen(); R.extra = false;
+    if (R.queue[R.i].hear) return listenModel();
+    showListen("recall");
+    listenCue(() => silence(recallMs(R.queue[R.i]), listenModel));
+  }
+  function listenModel() {
+    stopListen(); R.extra = false;
+    const t = R.queue[R.i];
+    const play = (ended) => playClip(t.file, null, false, { ended, failed: () => holdListen("failed"), paused: () => holdListen("interrupted") });
+    const echo = () => { showListen("repeat"); silence(repeatMs(t), nextListen); };
+    showListen(t.hear ? "hear" : "reveal");
+    if (!t.hear) return play(echo);
+    play(() => { listenTimer = setTimeout(() => play(() => listenCue(echo)), LISTEN.between); });
+  }
+  function nextListen() {
+    if (R.i < R.queue.length - 1) { R.i++; return listenTurn(); }
+    R.saved = save(markActive, { rollback: true });
+    if (R.saved) refreshStats();
+    holdListen("finished");
+  }
+  function listenAct(e) {
+    const act = e.target.closest("[data-act]")?.dataset.act;
+    if (!act || performance.now() - R.swapped < LISTEN.tap) return;
+    if (act === "back" || act === "exit") backTo();
+    else if (act === "pause") holdListen("paused");
+    else if (act === "greetings") setupListen(units.get("greetings"));
+    else if (act === "check") setupListen(R.sec);
+    else if (act === "more") {
+      if (R.extra) return;
+      R.extra = true;
+      listenNotice();
+      app.querySelector(".listen [role=status]").textContent = "Take a little longer.";
+      if (R.wait) { R.wait.until += LISTEN.more; runWait(); }
+    } else { // begin, again, resume, retry, model: sound may start here, inside the tap
+      if (act === "begin" || act === "again") { R.i = 0; R.warn = ""; }
+      if (act === "model") R.swapped = performance.now(); // a double tap on Hear answer must not also restart it
+      if (act === "retry" || act === "model") listenModel(); else listenTurn();
+      keepAwake();
+    }
   }
 
 
@@ -2235,7 +2443,7 @@
   document.addEventListener("pointerdown", (e) => { clicked = e.target.closest?.("button, a[href]"); });
   document.addEventListener("keydown", (e) => {
     if (!R) return;
-    if (e.key === "Escape") return backTo();
+    if (e.key === "Escape") { if (!e.repeat) backTo(); return; }
     const tag = (e.target.tagName || "").toLowerCase();
     if (tag === "textarea" || tag === "input") return;
     if (/^[1-4]$/.test(e.key)) { const b = app.querySelectorAll(".mi-choices .mi-choice")[+e.key - 1]; if (b && !R.queue[R.i].type.startsWith("match")) b.click(); }
@@ -2253,8 +2461,10 @@
     if (adoptRaw(e.newValue)) onExternalSync();
   });
   document.addEventListener("visibilitychange", () => {
+    if (document.hidden) interruptListen();
     if (!document.hidden && syncFromStorage()) onExternalSync();
   });
-  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { listenPool, planListen, playClip, stopAudio, units, nextSkill, okState, typedGrade, grade, save, liveStreak, markActive, finishRun, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx, dlgTf, plain, enOverlap, numVal });
+  window.addEventListener("pagehide", interruptListen);
+  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { listenPool, planListen, startListen, listenAct, leaveRun, playClip, stopAudio, units, nextSkill, okState, typedGrade, grade, save, liveStreak, markActive, finishRun, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx, dlgTf, plain, enOverlap, numVal });
   renderRoute();
 })();

@@ -447,6 +447,7 @@ test("dialogue True/false: built from the dialogue's own lines, one true and one
 
 // ── Listen and speak ──
 const phrase = (ig, sec, en) => ({ key: ig, ig, en: en || "meaning of " + ig, file: "audio/" + ig + ".mp3", sec });
+const runListen = (t, sec) => { t.begin(sec); const R = t.dbg.R; for (let k = 0; k < 5000 && R.phase !== "finished"; k++) t.run(500); assert.strictEqual(R.phase, "finished"); return R; };
 
 test("listen: only confirmed phrases with their own exact recording, no letters or gaps", () => {
   const pool = dbg.listenPool(), A = base.W.AUDIO, files = new Map(Object.keys(A).map((k) => [k.normalize("NFC"), A[k].file]));
@@ -512,6 +513,35 @@ test("listen: turns of a phrase come further and further apart", () => {
   }));
 });
 
+test("listen: model, silence and answer follow in order with the set pauses, and recall never shows the answer", () => {
+  const t = stage({}); t.begin(t.dbg.units.get("greetings"));
+  const R = t.dbg.R, w = (i) => R.queue[i].ig.split(/\s+/).length - 1;
+  const start = t.now(), seen = [];
+  assert.strictEqual(R.phase, "hear"); assert.strictEqual(t.log.length, 1, "the first clip starts inside the tap");
+  for (let last = "", k = 0; k < 400 && R.i < 4; k++) { const now = R.i + R.phase; if (now !== last) { seen.push([R.i, R.phase, t.now() - start]); last = now; } if (R.phase === "recall") Object.values(t.page).forEach((x) => assert.ok(!(x.innerHTML + x.textContent).includes(R.queue[R.i].ig))); t.run(100); }
+  const echo = (i) => 3500 + 500 * w(i), hear = (i) => 3200 + echo(i), third = hear(0) + hear(1), ask = 5500 + 1000 * w(2) + 1500; // six phrases: 1.5 s more
+  assert.deepStrictEqual(seen.slice(0, 7), [[0, "hear", 0], [0, "repeat", 3200], [1, "hear", hear(0)], [1, "repeat", hear(0) + 3200], [2, "recall", third], [2, "reveal", third + ask], [2, "repeat", third + ask + 1000]]);
+});
+
+test("listen: More time adds five seconds once, Hear answer and Pause leave nothing running", () => {
+  const t = stage({}); t.begin(t.dbg.units.get("greetings")); const R = t.dbg.R;
+  while (R.phase !== "recall") t.run(100);
+  const ask = R.wait.until - t.now(); t.tap("more"); t.tap("more");
+  assert.strictEqual(R.wait.until - t.now(), ask + 5000);
+  t.run(ask + 4900); assert.strictEqual(R.phase, "recall"); t.run(100); assert.strictEqual(R.phase, "reveal");
+  t.tap("more"); t.run(1000); assert.strictEqual(R.phase, "repeat"); // asked for while the clip played: counts for the next silence
+  assert.strictEqual(R.wait.until - t.now(), 3500 + 500 * (R.queue[R.i].ig.split(/\s+/).length - 1) + 5000);
+  while (R.phase !== "recall") t.run(100);
+  t.run(1000); t.tap("model"); assert.strictEqual(R.phase, "reveal"); assert.strictEqual(R.wait, null);
+  t.run(500); const turn = R.i; t.tap("pause");
+  assert.strictEqual(R.phase, "paused"); assert.strictEqual(t.timers.size, 0); assert.ok(t.player.paused);
+  t.run(60000); assert.strictEqual(R.phase, "paused"); assert.strictEqual(R.i, turn);
+  t.tap("resume"); assert.strictEqual(R.phase, "recall"); assert.strictEqual(R.i, turn);
+  t.tap("pause"); assert.strictEqual(R.phase, "recall", "the second half of a double tap is ignored"); t.run(400);
+  assert.strictEqual(t.dbg.leaveRun(), false); assert.strictEqual(R.phase, "paused"); // Back pauses, Back again leaves
+  assert.strictEqual(t.dbg.leaveRun(), true); assert.strictEqual(t.dbg.R, null);
+});
+
 test("listen: clip callbacks of a stopped or replaced clip are ignored; blocked, stalled and paused clips are reported", () => {
   const t = stage({}), got = [], on = (n) => ({ ended: () => got.push(n + " ended"), failed: () => got.push(n + " failed"), paused: () => got.push(n + " paused") });
   t.dbg.playClip("a.mp3", null, false, on("a")); t.run(500); t.dbg.playClip("a.mp3", null, false, on("b"));
@@ -522,4 +552,36 @@ test("listen: clip callbacks of a stopped or replaced clip are ignored; blocked,
   t.audio.block = true; t.dbg.playClip("f.mp3", null, false, on("f")); assert.strictEqual(got.pop(), "f failed");
   assert.strictEqual(t.toasts.length, 0); t.dbg.playClip("g.mp3"); assert.deepStrictEqual(t.toasts, ["Could not play this sound."]); // ordinary buttons as before
 });
+
+test("listen: a failed clip is never skipped; Try again replays it in the tap", () => {
+  const t = stage({}); t.begin(t.dbg.units.get("greetings")); const R = t.dbg.R;
+  while (R.phase !== "reveal") t.run(100);
+  const turn = R.i, clip = t.log[t.log.length - 1].play; t.player.on.error();
+  assert.strictEqual(R.phase, "failed"); t.run(60000); assert.strictEqual(R.i, turn);
+  t.tap("retry"); assert.strictEqual(R.phase, "reveal"); assert.strictEqual(R.i, turn); assert.strictEqual(t.log[t.log.length - 1].play, clip); assert.strictEqual(t.log[t.log.length - 1].at, t.now());
+  t.run(1000); assert.strictEqual(R.phase, "repeat"); assert.ok(R.wait.until - t.now() >= 3500);
+});
+
+test("listen: finishing changes only the streak and its date, once a day; leaving early changes nothing", () => {
+  const a = lessons[0].items[0].ig, saved = { xp: 70, streak: 4, lastActive: "2026-12-14", completed: { [lessons[0].id]: { times: 1, best: 80, date: "2026-12-01" } }, words: { [a]: { s: 3, seen: 4, wrong: 0, last: "2026-12-01", due: "2026-12-05" } }, goal: 30, xpByDay: { "2026-12-14": 70 } };
+  const raw = JSON.stringify(saved), t = stage({ [KEY]: raw }, { now: "2026-12-15T10:00:00" }), before = json(t.dbg.S), sec = t.dbg.units.get("greetings");
+  t.begin(sec); while (t.dbg.R.i < 9) t.run(500); t.run(400); t.dbg.leaveRun(); t.dbg.leaveRun();
+  assert.strictEqual(t.ls[KEY], raw); assert.deepStrictEqual(json(t.dbg.S), before);
+  const R = runListen(t, sec);
+  assert.deepStrictEqual(json(t.dbg.S), Object.assign({}, before, { streak: 5, lastActive: "2026-12-15" }));
+  assert.deepStrictEqual(JSON.parse(t.ls[KEY]), json(t.dbg.S)); assert.strictEqual(R.saved, true);
+  const once = t.ls[KEY]; t.run(400); t.tap("again"); for (let k = 0; k < 5000 && R.phase !== "finished"; k++) t.run(500);
+  assert.strictEqual(t.ls[KEY], once);
+  // an old export (lesson-keyed words) loads, plays and keeps its words
+  const old = stage({ [KEY]: JSON.stringify({ xp: 5, streak: 1, lastActive: "2026-11-10", completed: {}, words: { [lessons[0].id + "|" + a]: { s: 2, seen: 3, wrong: 1, last: "2026-11-01", due: "2026-11-03" } } }) });
+  runListen(old, old.dbg.units.get("greetings")); assert.strictEqual(old.dbg.S.words[a].s, 2); assert.strictEqual(old.dbg.S.xp, 5);
+});
+
+test("listen: when the streak cannot be saved the session still completes and the old values stay", () => {
+  let full = false; const t = stage({ [KEY]: JSON.stringify({ xp: 9, streak: 2, lastActive: "2026-12-14", completed: {}, words: {} }) }, { now: "2026-12-15T10:00:00", failSet: () => full });
+  full = true; const R = runListen(t, t.dbg.units.get("greetings"));
+  assert.strictEqual(R.saved, false); assert.strictEqual(t.dbg.S.streak, 2); assert.strictEqual(t.dbg.S.lastActive, "2026-12-14");
+  assert.ok(t.page[".copy"].innerHTML.includes("Couldn’t save your streak.")); assert.ok(t.toasts.some((x) => /can't save your progress/.test(x)));
+});
+
 console.log("\nall " + n + " checks passed");
