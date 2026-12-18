@@ -412,6 +412,7 @@ function playQueue(t, les, key, q, wrongRate) {
   });
   first.forEach((i, ig) => { if (!asked.has(ig)) fail(5, q[i], "no question after its introduction"); });
   fresh.forEach((it) => { if (![...first.keys()].includes(it.ig) || !asked.has(it.ig)) fail(5, { type: "new item", item: it }, "not introduced and then asked"); });
+  let picRun = 0; asks(q).forEach((e) => { picRun = e.type === "pic-mc" ? picRun + 1 : 0; if (picRun === 3) fail("pic", e, "a third picture question in a row"); });
   if (longestRun(q) > 3 && les.lessonMode !== "read") fail("run", { type: "queue" }, longestRun(q) + " of one type in a row");
   const n = q.filter((e) => e.type !== "card").length; if (!n || n > 15) fail(5, { type: "queue" }, n + " exercises");
   const up = new Set(), put = (it, ok) => { const w = W[it.ig] = W[it.ig] || { s: 0, seen: 0, wrong: 0, due: "2026-01-01" }; if (ok === undefined) return; w.seen++; if (!ok) { w.s = Math.max(0, w.s - 2); w.wrong++; missed.push(it.ig); } else if (!up.has(it.ig)) { up.add(it.ig); w.s = Math.min(5, w.s + 1); } };
@@ -429,7 +430,7 @@ function picRules(e, L, fail) {
   const p = e.pics || [];
   if (!e.item.img || p.some((o) => !o.img)) fail("pic", e, "a picture question with an item that has no picture");
   if (p.length < 3 || p.length > 4 || !p.includes(e.item) || new Set(p).size !== p.length) fail("pic", e, p.length + " pictures, or the answer is missing");
-  if (p.some((o) => o !== e.item && picClash(e.item, o))) fail("pic", e, "a second picture that also fits the word");
+  if (p.some((a) => p.some((b) => a !== b && picClash(a, b)))) fail("pic", e, "two pictures where one also fits the other's word");
   if (![...L.shown].some((g) => spelled(g) === spelled(e.item.ig))) fail("pic", e, "picture question before its card, or a word of the same spelling"); // as in the app, the same spelling met elsewhere counts
 }
 const isRead = (l) => l.type === "letters" || l.lessonMode === "read";
@@ -799,7 +800,7 @@ test("pictures: on the card and answer sheet of a word that has one, and a pictu
   let r = show("nwoke", "intro"); assert.deepStrictEqual(alts(r.html), ["man"]); assert.ok(/loading="lazy"/.test(r.html) && /width="320" height="320"/.test(r.html));
   assert.ok(!show("nne", "intro").html.includes("<img"), "a word without a picture looks as before");
   r = show("nwa nwoke", "pic-mc"); const a = alts(r.html);
-  assert.ok(a.length >= 3 && a.length <= 4 && a.includes("boy"), a.join(", ")); assert.ok(!r.sheet.includes("<img"), "the picture question's sheet adds no picture");
+  assert.ok(a.length >= 3 && a.length <= 4 && a.includes("boy"), a.join(", ")); assert.ok(!r.sheet.includes("<img"), "a right picture answer adds no picture to the sheet");
   const igs = new Set(items.map((i) => i.ig.toLowerCase())); a.forEach((x) => assert.ok(!igs.has(x.toLowerCase()) || x === "Igbo", "alt is English: " + x));
   assert.ok(alts(show("ji", "mc-en2ig").sheet).includes("yam"), "the answer sheet shows the picture");
 });

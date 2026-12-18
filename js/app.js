@@ -857,11 +857,12 @@
   const PIC_CLASH = [["onye", "nwoke", "nwaanyị", "nwa", "nwa nwoke", "nwa nwaanyị"], ["nwa", "nwa nwoke", "nwa nwaanyị"], ["anụ", "ọkụkọ", "azụ"],
     ["nri", "mmiri", "ji", "ofe", "osikapa", "anụ", "azụ", "ọkụkọ", "achịcha", "ose", "nnu", "mmanụ", "oroma", "ugu"]];
   const picClash = (a, b) => PIC_CLASH.some(([w, ...l]) => (a.ig === w && l.includes(b.ig)) || (b.ig === w && l.includes(a.ig)));
-  // 3 or 4 pictures, the answer's own unit first, none that also fits the word; null when there are too few.
+  // 3 or 4 pictures, the answer's own unit first, no two where one also fits the other's word (broad words go last); null when there are too few.
   function picOpts(it) {
     const out = [it];
-    shuffle(ALL_ITEMS().filter((p) => p.img && p !== it && !enOverlap(it, p))).sort((a, b) => (b._ctx.sec === it._ctx.sec) - (a._ctx.sec === it._ctx.sec))
-      .forEach((p) => { if (out.length < 4 && !picClash(it, p)) out.push(p); });
+    const broad = (p) => PIC_CLASH.some(([w]) => w === p.ig);
+    shuffle(ALL_ITEMS().filter((p) => p.img && p !== it && !enOverlap(it, p))).sort((a, b) => (b._ctx.sec === it._ctx.sec) - (a._ctx.sec === it._ctx.sec) || broad(a) - broad(b))
+      .forEach((p) => { if (out.length < 4 && !out.some((o) => picClash(o, p))) out.push(p); });
     return out.length >= 3 ? shuffle(out) : null;
   }
   EXT["pic-mc"] = {
@@ -1049,7 +1050,7 @@
     if (S.speakOn && key !== "meet" && Math.random() < 0.25) { const c = body.filter((e) => e.item && !e.first && !isCard(e) && audioFor(e.item)); if (c.length) pick(c, 1)[0].type = "speak"; }
     applyExtras(body, key, les, mkx, lv); addSentences(body, hard, key, pool, lv); dedupeSentences(body, hard, pool, lv);
     const pictured = new Set(); // a word with a picture: its first "choose" question becomes a picture question
-    body.forEach((e) => { const p = e.item?.img && !pictured.has(e.item) && (e.type === "mc-ig2en" || e.type === "mc-en2ig") && picOpts(e.item); if (p) { pictured.add(e.item); Object.assign(e, { type: "pic-mc", pics: p }); } });
+    body.forEach((e) => { const p = e.item?.img && !pictured.has(e.item) && (e.type === "mc-ig2en" || e.type === "mc-en2ig") && picOpts(e.item); if (p) { pictured.add(e.item); Object.assign(e, { was: e.type, type: "pic-mc", pics: p }); } });
     const gate = cardGate(cards), past = [], cardsInRow = () => { let n = 0; while (n < past.length && isCard(past[past.length - 1 - n])) n++; return n; };
     const helpersFor = (e) => isCard(e) || now.fits(e.type, e.item, les, []) ? [] : now.cover(e.item).cards;
     const ready = (e) => {
@@ -1071,6 +1072,7 @@
       return add;
     };
     body = smooth(body, { ready, place });
+    let pics = 0; body.forEach((e) => { if (isCard(e) || e.type === "card") return; pics = e.type === "pic-mc" ? pics + 1 : 0; if (pics > 2) { e.type = e.was; delete e.pics; pics = 0; } }); // cards between them do not break a run of picture questions
     carry.forEach((it) => body.push(...place(mkx(typeOpts(it, now).bank && now.fits("bank", it, les) ? "bank" : choices()[0], it, { prev: true }))));
     const out = body.slice();
     lastSent[les.id] = new Set(body.concat(hard).filter(isSentEx).map((e) => e.item.ig));
@@ -1517,7 +1519,7 @@
     const sol = showSol ? `Correct answer: <span class="${igSol ? "mi-ig " : ""}mi-ig-em">${igSol ? tapHtml(solution === it.ig ? it : { ig: solution }) : esc(solution)}</span>`
       : `<span class="mi-ig mi-ig-em">${tapHtml(it)}</span> means ${esc(it.en)}`;
     foot.innerHTML = `<p class="mi-sheet-head text-heading"><span class="mi-sheet-mark">${ok ? ICON.check : ICON.close}</span>${esc(msg)}</p>
-      ${ex.type === "pic-mc" ? "" : picHtml(it, "mi-pic--sm")}<div class="mi-sheet-sol text-body"><span>${sol}</span>${speakerBtn(it, false)}</div>
+      ${ex.type === "pic-mc" && ok ? "" : picHtml(it, "mi-pic--sm")}<div class="mi-sheet-sol text-body"><span>${sol}</span>${speakerBtn(it, false)}</div>
       ${!ok && (it.note || (ex.lesson && ex.lesson.tip)) ? `<p class="mi-sheet-note mi-sheet-tip text-caption"><b>Tip:</b> ${esc(shortTip(it.note || ex.lesson.tip))}</p>` : ""}
       ${it.unsure ? `<p class="mi-sheet-note text-caption">${flagHtml(true)} Still being checked with a native speaker.</p>` : ""}
       <button class="mi-btn mi-btn--block text-button${ok ? "" : " mi-btn--danger"}" id="cont">Continue</button>`;
