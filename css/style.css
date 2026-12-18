@@ -297,6 +297,14 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .mi-choice.is-matched { opacity: 0.4; }
 .mi-match { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
 .mi-match .mi-choice { justify-content: center; text-align: center; padding: var(--space-3) var(--space-2); }
+/* Word pictures: they keep their own dusk background in light and dark. */
+.mi-pic { display: block; width: 160px; max-width: 100%; height: auto; margin: var(--space-3) auto 0; border-radius: var(--radius-lg); }
+.mi-pic--sm { width: 96px; margin: 0 0 var(--space-3); }
+.mi-pics { grid-template-columns: 1fr 1fr; }
+.mi-pic-choice { position: relative; justify-content: center; padding: var(--space-2); border-width: 3px; }
+.mi-pic-choice .mi-pic { width: 100%; margin: 0; border-radius: var(--radius-sm); }
+.mi-pic-choice .mi-choice-key { position: absolute; top: var(--space-3); left: var(--space-3); background: var(--surface-raised); }
+.mi-pic-choice .mi-choice-mark { position: absolute; top: var(--space-3); right: var(--space-3); display: grid; border-radius: var(--radius-full); background: var(--surface-raised); }
 
 .mi-input {
   display: block; width: 100%; min-height: calc(var(--control-lg) * 2); padding: var(--space-3) var(--space-4); resize: vertical;

@@ -128,6 +128,14 @@ test("town places cover every path unit exactly once", () => {
   assert.deepStrictEqual(mapped.sort(), json(path).sort());
 });
 
+test("every word picture exists and belongs to a curriculum item", () => {
+  const withImg = C.sections.flatMap((s) => s.lessons.flatMap((l) => l.items.filter((it) => "img" in it).map((it) => ({ it, s }))));
+  assert.ok(withImg.length >= 20, "pictures found: " + withImg.length);
+  withImg.forEach(({ it, s }) => { assert.ok(!s.reference && typeof it.img === "string" && fs.existsSync(path.join(ROOT, it.img)), it.ig + " -> " + it.img); assert.ok(items.some((x) => x.ig === it.ig && x.img === it.img), it.ig + " is not a curriculum item"); });
+  dbg.PIC_CLASH.flat().forEach((w) => assert.ok(withImg.some(({ it }) => it.ig === w), "PIC_CLASH names " + w + ", which has no picture"));
+  withImg.forEach(({ it }) => { for (let k = 0; k < 30; k++) { const p = dbg.picOpts(items.find((x) => x.ig === it.ig)); assert.ok(p && p.length >= 3 && p.every((o) => o.img), it.ig); } }); // options are random
+});
+
 test("every ig is unique (progress is keyed by ig)", () => {
   assert.strictEqual(new Set(items.map((i) => i.ig)).size, items.length);
   assert.ok(!items.some((i) => i.ig.includes("|")));
@@ -355,7 +363,7 @@ const longestRun = (q) => { let n = 0, max = 0, last = ""; q.filter((e) => e.typ
 // A new item of a level: never answered (a card alone is not an answer), nor any path item with the same spelling.
 const spelled = (s) => s.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{N}\p{M}\s]/gu, "").replace(/\s+/g, " ").trim();
 const asks = (q) => q.filter((e) => e.type !== "card" && e.type !== "intro"); // cards are not questions
-const RECOGNISE = ["mc-ig2en", "mc-en2ig", "listen-mc"];
+const RECOGNISE = ["mc-ig2en", "mc-en2ig", "listen-mc", "pic-mc"];
 function cardBreaches(t, les, q, fail) {
   const W = t.dbg.S.words, known = new Set(); let row = 0;
   t.C.sections.filter((s) => !s.reference).forEach((s) => s.lessons.forEach((l) => l.items.concat(l._sent).forEach((it) => { if (W[it.ig] && W[it.ig].seen !== 0) known.add(spelled(it.ig)); })));
@@ -389,6 +397,7 @@ function playQueue(t, les, key, q, wrongRate) {
       if (L.isHelper(it)) { if (++cards > 2) fail(1, e, "more than 2 helper cards"); if (L.phrases.has(it.ig)) fail(1, e, "helper card shown again"); L.phrases.add(it.ig); } else { L.meet(it); first.set(it.ig, i); }
       return;
     }
+    if (e.type === "pic-mc") { picQs++; picRules(e, L, fail); }
     const own = les.items.some((x) => x.ig === it.ig), share = L.share(it);
     if (long3(it)) {
       if (!own && share < 1) fail(1, e, "borrowed sentence with a word never shown");
@@ -403,6 +412,7 @@ function playQueue(t, les, key, q, wrongRate) {
   });
   first.forEach((i, ig) => { if (!asked.has(ig)) fail(5, q[i], "no question after its introduction"); });
   fresh.forEach((it) => { if (![...first.keys()].includes(it.ig) || !asked.has(it.ig)) fail(5, { type: "new item", item: it }, "not introduced and then asked"); });
+  let picRun = 0; asks(q).forEach((e) => { picRun = e.type === "pic-mc" ? picRun + 1 : 0; if (picRun === 3) fail("pic", e, "a third picture question in a row"); });
   if (longestRun(q) > 3 && les.lessonMode !== "read") fail("run", { type: "queue" }, longestRun(q) + " of one type in a row");
   const n = q.filter((e) => e.type !== "card").length; if (!n || n > 15) fail(5, { type: "queue" }, n + " exercises");
   const up = new Set(), put = (it, ok) => { const w = W[it.ig] = W[it.ig] || { s: 0, seen: 0, wrong: 0, due: "2026-01-01" }; if (ok === undefined) return; w.seen++; if (!ok) { w.s = Math.max(0, w.s - 2); w.wrong++; missed.push(it.ig); } else if (!up.has(it.ig)) { up.add(it.ig); w.s = Math.min(5, w.s + 1); } };
@@ -412,6 +422,16 @@ function playQueue(t, les, key, q, wrongRate) {
   rec.r[key] = { acc: 80, best: 80, n: 1 }; rec.carry = [...new Set(missed.filter((k) => les.items.concat(les._sent).some((x) => x.ig === k)).concat(rec.carry.filter((k) => !done.has(k))))]; // as finishRun keeps them, extra sentences too
   if (key === keys[keys.length - 1]) t.dbg.S.completed[les.id] = { times: 1, best: 80, date: "2026-01-01" };
   return bad;
+}
+// A picture question: only items with a picture, 3 or 4 of them with the answer, no two that both fit one word, and its word shown first.
+let picQs = 0;
+const picClash = (a, b) => dbg.PIC_CLASH.some(([w, ...l]) => (a.ig === w && l.includes(b.ig)) || (b.ig === w && l.includes(a.ig)));
+function picRules(e, L, fail) {
+  const p = e.pics || [];
+  if (!e.item.img || p.some((o) => !o.img)) fail("pic", e, "a picture question with an item that has no picture");
+  if (p.length < 3 || p.length > 4 || !p.includes(e.item) || new Set(p).size !== p.length) fail("pic", e, p.length + " pictures, or the answer is missing");
+  if (p.some((a) => p.some((b) => a !== b && picClash(a, b)))) fail("pic", e, "two pictures where one also fits the other's word");
+  if (![...L.shown].some((g) => spelled(g) === spelled(e.item.ig))) fail("pic", e, "picture question before its card, or a word of the same spelling"); // as in the app, the same spelling met elsewhere counts
 }
 const isRead = (l) => l.type === "letters" || l.lessonMode === "read";
 const perLevel = {}; // questions in each level as a learner meets it: "id/key" -> [how many, ...]
@@ -456,6 +476,7 @@ test("a new learner is never asked for a sentence before its words are shown (wh
   const least = Object.entries(perLevel).map(([id, n]) => [id, Math.min(...n)]), all = Object.values(perLevel).flat().sort((a, b) => a - b), mode = (id) => (t.dbg.findLesson(id.split("/")[0]).les.lessonMode === "read" ? " (reading)" : "");
   console.log("    questions per level: min " + all[0] + ", median " + all[all.length >> 1] + ", max " + all[all.length - 1] + "; ever under 8: " + least.filter((x) => x[1] < 8).length + " of " + least.length + " levels; ever under 6: " + (least.filter((x) => x[1] < 6).map((x) => x.join(" ") + mode(x[0])).join(", ") || "none"));
   least.forEach(([id, n]) => assert.ok(n >= 8 || mode(id), id + " has a level of " + n + " questions"));
+  console.log("    picture questions checked: " + picQs); assert.ok(picQs > 20, "the playthroughs ask picture questions");
   assert.strictEqual(bad.length + cold.length + odd.length, 0);
 });
 
@@ -765,6 +786,23 @@ test("tap a word: looking costs nothing, but a right answer after it does not ra
   r = run(old, [true, "look"]); assert.strictEqual(r.w.s, 3); assert.strictEqual(r.w.last, "2026-12-17");
   run(old, [], "mc-en2ig"); assert.ok(!page.shown.includes("mi-tap"), "answer options are not tappable");
   run(old, [], "type"); assert.ok(!page.shown.includes("mi-tap"));
+});
+
+test("pictures: on the card and answer sheet of a word that has one, and a picture question with English alt text only", () => {
+  const ids = { next: { focus() {} }, cont: { focus() {} }, check: {}, foot: { setAttribute() {}, innerHTML: "" } }, page = new Proxy({ innerHTML: "" }, { get: (o, k) => (k in o ? o[k] : k === "querySelectorAll" ? () => [] : stub[k]) });
+  const show = (ig, type) => {
+    const t = load({}, null, { ids, app: page }), it = t.dbg.items().find((i) => i.ig === ig);
+    t.dbg.startLevel(it._ctx.les.id, "meet"); const R = t.dbg.R; R.queue = [{ type: "card", text: "" }, { type, item: it, lesson: it._ctx.les, pics: t.dbg.picOpts(it) || undefined }]; R.i = 0; ids.next.onclick();
+    const html = page.innerHTML; ids.foot.innerHTML = ""; if (type !== "intro") t.dbg.submit(true, it.ig);
+    return { html, sheet: ids.foot.innerHTML, it };
+  };
+  const alts = (h) => [...h.matchAll(/<img [^>]*alt="([^"]*)"/g)].map((m) => m[1]);
+  let r = show("nwoke", "intro"); assert.deepStrictEqual(alts(r.html), ["man"]); assert.ok(/loading="lazy"/.test(r.html) && /width="320" height="320"/.test(r.html));
+  assert.ok(!show("nne", "intro").html.includes("<img"), "a word without a picture looks as before");
+  r = show("nwa nwoke", "pic-mc"); const a = alts(r.html);
+  assert.ok(a.length >= 3 && a.length <= 4 && a.includes("boy"), a.join(", ")); assert.ok(!r.sheet.includes("<img"), "a right picture answer adds no picture to the sheet");
+  const igs = new Set(items.map((i) => i.ig.toLowerCase())); a.forEach((x) => assert.ok(!igs.has(x.toLowerCase()) || x === "Igbo", "alt is English: " + x));
+  assert.ok(alts(show("ji", "mc-en2ig").sheet).includes("yam"), "the answer sheet shows the picture");
 });
 
 // ── Listen and speak ──

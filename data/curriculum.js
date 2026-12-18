@@ -336,12 +336,12 @@ window.CURRICULUM = {
           title: "Boy, girl, man, woman",
           tip: "'onye' means person. 'nwoke' = man, 'nwaanyị' = woman, 'nwa' = child. Put nwoke or nwaanyị after nwa to say boy ('nwa nwoke') or girl ('nwa nwaanyị'). 'enyi' = friend.",
           items: [
-            { ig: "onye", en: "person" },
-            { ig: "nwoke", en: "man" },
-            { ig: "nwaanyị", en: "woman", alt: ["nwanyị"] },
-            { ig: "nwa", en: "child", src: "elias" },
-            { ig: "nwa nwoke", en: "boy (also: son)" },
-            { ig: "nwa nwaanyị", en: "girl (also: daughter)", alt: ["nwa nwanyị"] },
+            { ig: "onye", en: "person", img: "img/words/person.webp" },
+            { ig: "nwoke", en: "man", img: "img/words/man.webp" },
+            { ig: "nwaanyị", en: "woman", img: "img/words/woman.webp", alt: ["nwanyị"] },
+            { ig: "nwa", en: "child", img: "img/words/child.webp", src: "elias" },
+            { ig: "nwa nwoke", en: "boy (also: son)", img: "img/words/boy.webp" },
+            { ig: "nwa nwaanyị", en: "girl (also: daughter)", img: "img/words/girl.webp", alt: ["nwa nwanyị"] },
             { ig: "enyi", en: "friend", note: "Careful — 'enyi' also means elephant! Tone tells them apart." }
           ]
         },
@@ -710,14 +710,14 @@ window.CURRICULUM = {
           title: "Everyday food",
           tip: "Watch 'akwa' — depending on tone it means egg, cloth, crying or bed!",
           items: [
-            { ig: "nri", en: "food" },
-            { ig: "mmiri", en: "water (also rain)" },
-            { ig: "ji", en: "yam" },
-            { ig: "ofe", en: "soup / stew" },
-            { ig: "osikapa", en: "rice" },
-            { ig: "anụ", en: "meat (also animal)" },
-            { ig: "azụ", en: "fish (also back of the body)", note: "Also means 'back (of the body)': context tells them apart." },
-            { ig: "ọkụkọ", en: "chicken" },
+            { ig: "nri", en: "food", img: "img/words/food.webp" },
+            { ig: "mmiri", en: "water (also rain)", img: "img/words/water.webp" },
+            { ig: "ji", en: "yam", img: "img/words/yam.webp" },
+            { ig: "ofe", en: "soup / stew", img: "img/words/soup.webp" },
+            { ig: "osikapa", en: "rice", img: "img/words/rice.webp" },
+            { ig: "anụ", en: "meat (also animal)", img: "img/words/meat.webp" },
+            { ig: "azụ", en: "fish (also back of the body)", img: "img/words/fish.webp", note: "Also means 'back (of the body)': context tells them apart." },
+            { ig: "ọkụkọ", en: "chicken", img: "img/words/chicken.webp" },
             { ig: "akwa", en: "egg", note: "Tone-dependent word: also means cloth, crying, bed. Also 'cloth' (see Clothes, Fabrics & Sewing): the tone differs.", unsure: true }
           ]
         },
@@ -726,12 +726,12 @@ window.CURRICULUM = {
           title: "Kitchen & market",
           tip: "Many Igbo food words are borrowed and adapted, e.g. 'achịcha' for bread.",
           items: [
-            { ig: "achịcha", en: "bread / cake / biscuit", src: "nkowaokwu" },
-            { ig: "ose", en: "pepper" },
-            { ig: "nnu", en: "salt" },
-            { ig: "mmanụ", en: "oil" },
-            { ig: "oroma", en: "orange (fruit)" },
-            { ig: "ugu", en: "fluted pumpkin leaf" },
+            { ig: "achịcha", en: "bread / cake / biscuit", img: "img/words/bread.webp", src: "nkowaokwu" },
+            { ig: "ose", en: "pepper", img: "img/words/pepper.webp" },
+            { ig: "nnu", en: "salt", img: "img/words/salt.webp" },
+            { ig: "mmanụ", en: "oil", img: "img/words/oil.webp" },
+            { ig: "oroma", en: "orange (fruit)", img: "img/words/orange.webp" },
+            { ig: "ugu", en: "fluted pumpkin leaf", img: "img/words/ugu.webp" },
             { ig: "okwuru", en: "okra", alt: ["ọkwụrụ"], unsure: true },
             { ig: "mmanya", en: "wine / alcoholic drink" }
           ]
