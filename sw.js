@@ -8,7 +8,7 @@
    Google Fonts (fonts.googleapis.com CSS + fonts.gstatic.com files) are
    stale-while-revalidate in their own runtime cache, so Nunito / Noto Sans
    keep working offline after the first online visit. */
-const CACHE_VERSION = "v22"; // Match local CSS and JS query strings in index.html.
+const CACHE_VERSION = "v23"; // Match local CSS and JS query strings in index.html.
 const AUDIO_CACHE = "mmuta-igbo-audio-2"; // Rename when clips in audio/ change, so saved copies are replaced.
 const OLD_AUDIO_CACHE = "mmuta-igbo-audio"; // The name before that: still plays offline until each new copy arrives.
 const FONT_CACHE = "mmuta-igbo-fonts";
@@ -22,6 +22,26 @@ const SHELL = [
   "data/curriculum.js",
   "data/places.js",
   "img/town.webp",
+  "img/words/boy.webp",
+  "img/words/bread.webp",
+  "img/words/chicken.webp",
+  "img/words/child.webp",
+  "img/words/fish.webp",
+  "img/words/food.webp",
+  "img/words/girl.webp",
+  "img/words/man.webp",
+  "img/words/meat.webp",
+  "img/words/oil.webp",
+  "img/words/orange.webp",
+  "img/words/pepper.webp",
+  "img/words/person.webp",
+  "img/words/rice.webp",
+  "img/words/salt.webp",
+  "img/words/soup.webp",
+  "img/words/ugu.webp",
+  "img/words/water.webp",
+  "img/words/woman.webp",
+  "img/words/yam.webp",
   "data/guides.js",
   "data/sentences.js",
   "data/dialogues.js",
