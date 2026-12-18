@@ -214,7 +214,7 @@ Test checks, every package:
 ## Decisions (user, 14 Nov 2026)
 - **Hearts: none.** Mistakes are recycled (re-asked as a different type → "Previous mistake" at the end → carried into the next level and Practice) but never block.
 - **Levels: 3 per skill now (L1 Meet, L2 Build, L3 Recap), but the level system must be data-driven so it can switch to 5 later**: a single setting (e.g. `CURRICULUM.levelsPerSkill = 3`) plus a level template table that already defines all 5 Duolingo-style levels (L1 Meet, L2 Practise, L3 Build, L4 Produce/HARD, L5 Recap); with 3, use Meet / Build / Recap. Stored progress (`S.levels`) must survive a later change from 3 to 5 (e.g. store per-level results by level key, and treat "all levels done" relative to the current setting).
-- **New words: inline NEW WORD** exercises (badge + audio + "Show me" hint) — no separate intro cards.
+- **New words: inline NEW WORD** exercises (badge + audio + "Show me" hint) — no separate intro cards. (Changed 17 Dec 2026 for sentences and helper phrases: see "Teach before test".)
 - **Practice and Unit Review nodes: optional** — shown on the path, give XP/strength, never gate the next unit.
 
 ## Content files: guides and dialogues (added 14 Nov 2026)
@@ -254,11 +254,22 @@ Counts: GUIDES 60 units (all non-reference units, 5 key phrases each, 33 key phr
 - Also: fixed `fill-blank` splitting on the letter "s" (`/s+/` -> `/\s+/`); cache `v10`; `guides.js`/`dialogues.js` precached and network-first; run header shows `R.pip` for node runs; debug hook (localhost only) exposes `findPattern`, `unitNodes`, `nodeQueue`, `startNode`.
 
 ---
+## Teach before test, 17 Dec 2026 (replaces "taught = earlier in the course")
+- What a learner may be asked comes from `S.words` (`shownSoFar` in `js/app.js`), not from the place in the course. A word is known once a one- or two-word item holding it has a record or came earlier in the level.
+- **Helper phrases** (`CURRICULUM.helpers`, e.g. "A bụ m"): a "New phrase" card just before the first sentence that needs one, at most 2 per level. Not lesson items, never asked.
+- **Sentences from other lessons or `data/sentences.js`**: only when every word is known or inside a known helper phrase.
+- **The lesson's own sentences**: the same, or first shown whole on a card. Building one (bank, gap, typing, tapping, pattern) needs 2/3 of its words, or a right answer in an earlier level; before that, choose the meaning or the Igbo.
+- **Typing a whole sentence** (any sentence, also in the daily test, practice and review) needs both: 2/3 of its words shown and a right answer before.
+- A missed extra sentence waits in `carry` until its words are shown. A fourth question of one type in a row changes type (`vary`).
+- "Got it" on these cards saves `{ s: 0, seen: 0, wrong: 0, due }` if the word has no record. All exercises and cards together stay at 15 or fewer.
+- `tools/selftest.js` plays the course in order, every unit cold and random saves, and fails on any breach.
+
+---
 ## Gap check 2026-11-15 (Duolingo notes vs. this app; lesson structure only)
 
 | Duolingo pattern | In our app? | Action |
 |---|---|---|
-| Lessons are mostly sentences (word -> phrase -> sentence ladder) | Partly: Recap >= 4 and Meet/Build >= 2 sentence exercises (median share Build 36%, Recap 46%) | **Done**: Build >= 50%, Recap >= 60% when the pool allows; single-word HARD items become sentences; optional `data/sentences.js` is used first |
+| Lessons are mostly sentences (word -> phrase -> sentence ladder) | Partly: Recap >= 4 and Meet/Build >= 2 sentence exercises (median share Build 36%, Recap 46%) | **Done**: aims for Build 50%, Recap 60%, with no minimum (see "Teach before test"); single-word HARD items become sentences; optional `data/sentences.js` is used first |
 | New words inside a translate exercise, no teaching screen (NEW WORD) | Yes (`new-word`) | none |
 | 12 items + 3 HARD, "make it harder" gear change, cap 15 | Yes | none |
 | NEW PATTERN (inductive grammar) | Yes, but rare (6 lessons) | Needs hand-written `pattern` data (content work), not built |

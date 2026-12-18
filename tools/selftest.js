@@ -21,7 +21,7 @@ function load(stored, sentences, opts) {
       };
       if (k === "addEventListener") return (ev, fn) => { (listeners["doc:" + ev] = listeners["doc:" + ev] || []).push(fn); };
       if (k === "hidden") return false;
-      if (k === "getElementById" && opts.app) return (id) => (id === "app" ? opts.app : stub);
+      if (k === "getElementById") return (id) => (id === "app" && opts.app) || (opts.ids && opts.ids[id]) || stub;
       if (k === "baseURI") return "https://example.org/";
       return stub[k];
     }
@@ -330,42 +330,227 @@ test("every level of every lesson builds a non-empty quiz of at most 15 exercise
   assert.ok(built > 300);
 });
 
-// Sentence rule: Recap >= 4, Meet/Build >= 2 sentence exercises (existing 3+ word items only). Where a lesson's pools hold fewer
-// distinct sentences than that, it is a content gap: listed below (node tools/selftest.js --gaps also writes docs/SENTENCE-GAPS.md).
-test("every level has enough sentence exercises where the existing content allows it", () => {
-  const NEED = { meet: 2, build: 2, recap: 4 }, stats = { meet: [], build: [], recap: [] }, share = { meet: [], build: [], recap: [] }, gaps = [];
-  const okS = (it) => dbg.isSent(it) && it.ig.split(/\s+/).length <= 8 && it._ctx.les.type !== "letters" && it._ctx.les.lessonMode !== "read";
-  const unitSents = (sec) => sec.lessons.flatMap((l) => l.items).filter(okS);
-  const tok = (it) => it.ig.split(/\s+/).map(dbg.strictKey).filter(Boolean);
-  C.sections.filter((s) => !s.reference).forEach((sec, si, path) => {
-    const prev = si ? unitSents(path[si - 1]) : [], mine = unitSents(sec);
+// ── Teach before test ── plays the app as a new learner and works out "known" by itself, without the app's helpers.
+const key3 = (s) => s.normalize("NFD").replace(/[̣̇]/g, (c) => (c === "\u0323" ? "1" : "2")).replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}12]/gu, ""); // dots count, tones do not
+const toks3 = (s) => s.split(/\s+/).map(key3).filter(Boolean);
+const long3 = (it) => !it.ig.includes("…") && it.ig.trim().split(/\s+/).length >= 3;
+const BUILDING = ["bank", "fill-blank", "type", "listen-tap", "bank-en", "pattern"];
+function learner(t) { // what this learner has been shown, read from the saved progress
+  const W = t.dbg.S.words, words = new Set(["igbo"]), shown = new Set(), phrases = new Set(), helpers = t.C.helpers || [];
+  const meet = (it) => { shown.add(it.ig); [it.ig, ...(it.alt || [])].map(toks3).filter((x) => x.length <= 2).forEach((x) => x.forEach((w) => words.add(w))); };
+  t.C.sections.filter((s) => !s.reference).forEach((s) => s.lessons.forEach((l) => l.items.concat(l._sent).forEach((it) => { if (W[it.ig]) meet(it); }))); // an alphabet letter is not a word
+  helpers.forEach((h) => { if (W[h.ig]) phrases.add(h.ig); });
+  const covered = (it) => {
+    const x = toks3(it.ig), ok = x.map((w) => words.has(w));
+    phrases.forEach((p) => { const h = toks3(p); x.forEach((_, i) => { if (h.every((w, k) => x[i + k] === w)) h.forEach((_, k) => { ok[i + k] = true; }); }); });
+    return ok;
+  };
+  const share = (it) => { const ok = covered(it); return ok.filter(Boolean).length / ok.length; };
+  const missing = (it) => { const ok = covered(it); return it.ig.split(/\s+/).filter((w) => key3(w)).filter((_, i) => !ok[i]); };
+  return { shown, phrases, meet, share, missing, isHelper: (it) => helpers.some((h) => h.ig === it.ig) };
+}
+// The longest run of one type that could have been another (a choice or a building question).
+const longestRun = (q) => { let n = 0, max = 0, last = ""; q.filter((e) => e.type !== "card").forEach((e) => { n = e.type === last ? n + 1 : 1; last = e.type; if (["mc-ig2en", "mc-en2ig", "listen-mc", "bank", "fill-blank", "type"].includes(e.type)) max = Math.max(max, n); }); return max; };
+// Checks one queue against the rules, then saves what it showed and asked. Returns the rules it broke.
+function playQueue(t, les, key, q, wrongRate) {
+  const L = learner(t), W = t.dbg.S.words, before = new Set(Object.keys(W).filter((k) => W[k].s >= 1)), bad = [], first = new Map(), asked = new Set();
+  const fail = (rule, e, why) => bad.push({ rule, at: les.id + "/" + key, why: why + ": " + (e.item ? e.type + " \"" + e.item.ig + "\"" : e.type) });
+  const keys = t.dbg.levelsFor(les), g = t.dbg.groupsFor(les), fresh = keys.length === 1 ? les.items : key === keys[0] ? g.A : key === keys[1] ? g.B : [];
+  let cards = 0; const missed = [];
+  q.forEach((e, i) => {
+    if (e.type === "card") return;
+    if (e.type === "match") { e.items.forEach((it) => { if (!L.shown.has(it.ig)) fail(4, { type: "match", item: it }, "pair not introduced yet"); }); return; }
+    const it = e.item;
+    if (e.type === "intro") {
+      if (L.isHelper(it)) { if (++cards > 2) fail(1, e, "more than 2 helper cards"); if (L.phrases.has(it.ig)) fail(1, e, "helper card shown again"); L.phrases.add(it.ig); } else { L.meet(it); first.set(it.ig, i); }
+      return;
+    }
+    const own = les.items.some((x) => x.ig === it.ig), share = L.share(it);
+    if (long3(it)) {
+      if (!own && share < 1) fail(1, e, "borrowed sentence with a word never shown");
+      if (own && share < 1 && !L.shown.has(it.ig)) fail(2, e, "own sentence neither covered nor shown");
+      [e.type, t.dbg.altType(e)].forEach((type, k) => {
+        const why = (k ? "after a mistake, " : "") + Math.round(share * 100) + "% of its words shown, " + (before.has(it.ig) ? "" : "not ") + "right before";
+        if (own && share < 2 / 3 && !before.has(it.ig) && BUILDING.includes(type)) fail(3, { type, item: it }, "building too soon, " + why);
+        if (type === "type" && !(share >= 2 / 3 && before.has(it.ig))) fail("3b", { type, item: it }, "typing too soon, " + why);
+      });
+    }
+    L.meet(it); if (first.has(it.ig)) asked.add(it.ig); else { first.set(it.ig, i); if (e.type !== "new-word") asked.add(it.ig); }
+  });
+  first.forEach((i, ig) => { if (!asked.has(ig)) fail(5, q[i], "no question after its introduction"); });
+  fresh.forEach((it) => { if (![...first.keys()].includes(it.ig) || !asked.has(it.ig)) fail(5, { type: "new item", item: it }, "not introduced and then asked"); });
+  if (longestRun(q) > 3) fail("run", { type: "queue" }, longestRun(q) + " of one type in a row");
+  const n = q.filter((e) => e.type !== "card").length; if (!n || n > 15) fail(5, { type: "queue" }, n + " exercises");
+  const up = new Set(), put = (it, ok) => { const w = W[it.ig] = W[it.ig] || { s: 0, seen: 0, wrong: 0, due: "2026-01-01" }; if (ok === undefined) return; w.seen++; if (!ok) { w.s = Math.max(0, w.s - 2); w.wrong++; missed.push(it.ig); } else if (!up.has(it.ig)) { up.add(it.ig); w.s = Math.min(5, w.s + 1); } };
+  q.forEach((e) => { if (e.type === "match") e.items.forEach((it) => put(it, wrongRate < 1)); else if (e.item) put(e.item, e.type === "intro" ? undefined : Math.random() >= wrongRate); });
+  const rec = t.dbg.S.levels[les.id] = t.dbg.S.levels[les.id] || { r: {}, carry: [] };
+  const done = new Set(q.filter((e) => e.prev && !missed.includes(e.item.ig)).map((e) => e.item.ig));
+  rec.r[key] = { acc: 80, best: 80, n: 1 }; rec.carry = [...new Set(missed.filter((k) => les.items.concat(les._sent).some((x) => x.ig === k)).concat(rec.carry.filter((k) => !done.has(k))))]; // as finishRun keeps them, extra sentences too
+  if (key === keys[keys.length - 1]) t.dbg.S.completed[les.id] = { times: 1, best: 80, date: "2026-01-01" };
+  return bad;
+}
+const isRead = (l) => l.type === "letters" || l.lessonMode === "read";
+// Plays lessons in order as one learner; each(les, key, queue) sees every queue that is not letters or reading.
+function playAll(list, each, opts) {
+  const t = (opts && opts.t) || load({}), bad = []; let max = 0;
+  t.dbg.S.speakOn = Math.random() < 0.5;
+  list.forEach(({ id }) => { const les = t.dbg.findLesson(id).les; t.dbg.levelsFor(les).forEach((key) => {
+    const q = t.dbg.buildLevel(id, key); if (!isRead(les)) { max = Math.max(max, q.filter((e) => e.type !== "card").length); if (each) each(les, key, q, t); }
+    const b = playQueue(t, les, key, q, opts && opts.wrong || 0.15); if (!isRead(les)) bad.push(...b);
+  }); });
+  return { t, bad, max };
+}
+// The course in the order of the Learn path.
+const pathSecs = (() => { const by = {}; C.sections.forEach((s) => (by[s.id] = s)); const o = C.stages.flatMap((st) => st.units.map((u) => by[u]).filter(Boolean)); return o.concat(C.sections.filter((s) => !o.includes(s) && !s.reference)); })();
+const REPEATS = 4, courseRuns = []; // courseRuns: every level as a learner who finished all earlier lessons gets it
+test("a new learner is never asked for a sentence before its words are shown (whole course in order, and every unit started cold)", () => {
+  const report = (name, bad, levels, max) => {
+    const by = {}; bad.forEach((b) => (by[b.rule] = by[b.rule] || []).push(b));
+    console.log("    " + name + ": " + bad.length + " breaches in " + levels + " levels, longest queue " + max);
+    Object.keys(by).forEach((r) => console.log("      rule " + r + ": " + by[r].length + ", e.g. " + by[r].slice(0, 2).map((b) => b.at + " " + b.why).join(" | ")));
+  };
+  let bad = [], levels = 0, max = 0;
+  for (let k = 0; k < REPEATS; k++) { const r = playAll(pathSecs.flatMap((s) => s.lessons), (les, key, q, t) => { levels++; courseRuns.push({ id: les.id, key, q, t }); }); bad.push(...r.bad); max = Math.max(max, r.max); }
+  report("course in order", bad, levels, max);
+  const cold = []; let run = 0;
+  [["every unit cold", 0.15, REPEATS], ["every unit cold, all answers wrong", 1, 2]].forEach(([name, wrong, times]) => {
+    const found = []; levels = max = 0;
+    for (let k = 0; k < times; k++) { const t = load({}); pathSecs.forEach((s) => { const S = t.dbg.S; S.words = {}; S.levels = {}; S.completed = {}; const r = playAll(s.lessons, (les, key, q) => { levels++; if (wrong === 1) run = Math.max(run, longestRun(q)); }, { t, wrong }); found.push(...r.bad); max = Math.max(max, r.max); }); }
+    report(name, found, levels, max); cold.push(...found);
+  });
+  console.log("    longest run of one type, all answers wrong: " + run);
+  const odd = [], t = load({}), levelLessons = lessons.filter((l) => !isRead(l)), any = (a) => a[Math.floor(Math.random() * a.length)]; levels = 400; max = 0;
+  for (let k = 0; k < levels; k++) { // saves of any shape: some words and helper cards seen, leftover mistakes, any level of any lesson
+    const S = t.dbg.S, p = Math.random(), les = t.dbg.findLesson(any(levelLessons).id).les, key = any(t.dbg.levelsFor(les));
+    S.words = {}; S.completed = {}; S.levels = { [les.id]: { r: {}, carry: les.items.concat(les._sent).filter(() => Math.random() < 0.3).map((i) => i.ig) } };
+    items.concat(C.helpers || []).forEach((i) => { if (Math.random() < p) S.words[i.ig] = { s: any([0, 1, 3]), seen: 1, wrong: 0, due: "2026-01-01" }; });
+    const q = t.dbg.buildLevel(les.id, key); max = Math.max(max, q.filter((e) => e.type !== "card").length); odd.push(...playQueue(t, les, key, q, 0.15));
+  }
+  report("random saves", odd, levels, max);
+  assert.strictEqual(bad.length + cold.length + odd.length, 0);
+});
+
+// The learner the two checks below judge content by: every lesson before this one finished, and every helper card seen.
+const finishedBefore = () => { const L = learner(load({})); (C.helpers || []).forEach((h) => L.phrases.add(h.ig)); return L; };
+
+// Aim: Recap 4, Meet/Build 2 sentence exercises. Where this learner is ready for fewer distinct sentences than that, it is a
+// content gap: listed below (node tools/selftest.js --gaps also writes docs/SENTENCE-GAPS.md).
+test("a learner who finished the earlier lessons gets sentences wherever they are ready for them", () => {
+  const NEED = { meet: 2, build: 2, recap: 4 }, count = { meet: [], build: [], recap: [] }, share = { meet: [], build: [], recap: [] }, gaps = [], pools = {}, L = finishedBefore();
+  const okS = (it) => long3(it) && it.ig.split(/\s+/).length <= 8 && !isRead(it._ctx.les), units = C.sections.filter((s) => !s.reference);
+  pathSecs.forEach((sec) => {
+    const mine = sec.lessons.flatMap((l) => l.items).filter(okS), at = units.indexOf(sec), prev = at ? units[at - 1].lessons.flatMap((l) => l.items).filter(okS) : [];
     sec.lessons.forEach((les) => {
-      if (les.type === "letters" || les.lessonMode === "read") return;
       const keys = dbg.levelsFor(les), g = dbg.groupsFor(les), gap = { id: les.id, title: les.title, unit: sec.title || sec.id, unitSents: mine.length, bad: [] };
       keys.forEach((key) => {
-        if (!NEED[key]) return;
         const focus = keys.length > 1 && key === keys[0] ? g.A : les.items;
-        const known = (it) => dbg.untaught(it, les) === 0; // borrowed sentences only count when every word is taught
-        const pool = new Set(mine.filter((it) => it._ctx.les !== les && known(it)).concat(prev.filter(known), (les._sent || []).filter((it) => okS(it) && known(it)), focus.filter(okS))).size;
-        for (let t = 0; t < 5; t++) {
-          const lv = dbg.buildLevel(les.id, key), c = lv.filter((e) => dbg.isSentEx(e)).length;
-          assert.ok(c >= Math.min(NEED[key], pool), les.id + "/" + key + " has " + c + " sentence exercises, pool " + pool);
-          if (!t) { stats[key].push(c); share[key].push(c / lv.filter((e) => e.type !== "card").length); }
-        }
+        focus.forEach(L.meet);
+        if (isRead(les) || !NEED[key]) return;
+        const pool = pools[les.id + key] = new Set(mine.concat(prev, les._sent).filter((it) => !les.items.includes(it) && okS(it) && L.share(it) === 1).concat(focus.filter(okS))).size;
         if (pool < NEED[key]) gap.bad.push(key + " (" + pool + " sentences)");
       });
-      if (gap.bad.length) { gap.noSent = les.items.filter((it) => !dbg.isSent(it)).filter((it) => !items.some((o) => o !== it && dbg.isSent(o) && tok(it).every((w) => tok(o).includes(w)))).map((it) => it.ig); gaps.push(gap); }
+      if (gap.bad.length) { gap.noSent = les.items.filter((it) => !long3(it)).filter((it) => !items.some((o) => o !== it && long3(o) && toks3(it.ig).every((w) => toks3(o.ig).includes(w)))).map((it) => it.ig); gaps.push(gap); }
     });
   });
+  let reached = 0;
+  courseRuns.forEach(({ id, key, q }) => { const c = q.filter(dbg.isSentEx).length; count[key].push(c); share[key].push(c / q.filter((e) => e.type !== "card").length); if (c >= Math.min(NEED[key], pools[id + key])) reached++; });
   const med = (a) => a.slice().sort((x, y) => x - y)[a.length >> 1];
-  Object.keys(stats).forEach((k) => console.log("    " + k + ": sentence exercises min " + Math.min(...stats[k]) + ", median " + med(stats[k]) + "; share min " + Math.round(100 * Math.min(...share[k])) + "%, median " + Math.round(100 * med(share[k])) + "%"));
-  assert.ok(med(share.build) >= 0.4 && med(share.recap) >= 0.55, "sentence-led: median Build >= 40%, Recap >= 55% (was 50% / 60% before sentences had to be taught and used once per level)");
-  console.log("    content gaps: " + gaps.length + " of " + stats.recap.length + " lessons cannot reach the minimum with distinct sentences");
-  {
-    const L = ["# Sentence gaps (to-do for the parent)", "", "**For the parent:** these lessons do not have enough existing sentences (items of 3+ words) to give every level its minimum of sentence questions (Meet 2, Build 2, Recap 4). The app uses what exists (it never uses a sentence with an untaught word). New sentences must be written and checked by you before they go in; none have been invented. Generated by `node tools/selftest.js`.", "", "A word is listed under \"no sentence anywhere\" if no sentence in the whole curriculum contains it.", ""];
-    gaps.forEach((x) => L.push("## " + x.id + " - " + x.title, "- Unit: " + x.unit + " (" + x.unitSents + " sentences in the unit)", "- Levels short of the minimum: " + x.bad.join(", "), "- Words with no sentence anywhere: " + (x.noSent.length ? x.noSent.join("; ") : "none"), ""));
-    gapLines = L;
-  }
+  Object.keys(count).forEach((k) => console.log("    " + k + ": sentence exercises min " + Math.min(...count[k]) + ", median " + med(count[k]) + "; share min " + Math.round(100 * Math.min(...share[k])) + "%, median " + Math.round(100 * med(share[k])) + "%"));
+  assert.ok(med(share.build) >= 0.4 && med(share.recap) >= 0.55, "sentence-led: median Build >= 40%, Recap >= 55%");
+  console.log("    levels that reach the aim, or all the sentences there are: " + reached + " of " + courseRuns.length);
+  assert.ok(reached >= 0.95 * courseRuns.length, "levels that reach the aim: " + reached + " of " + courseRuns.length); // the rest would have to drop a word's only question
+  console.log("    content gaps: " + gaps.length + " of " + count.recap.length / REPEATS + " lessons cannot reach the aim with distinct sentences");
+  gapLines = ["# Sentence gaps (to-do for the parent)", "", "**For the parent:** these lessons do not have enough existing sentences (items of 3+ words) to give every level the number of sentence questions it aims for (Meet 2, Build 2, Recap 4). The app uses what exists (it never asks for a sentence with a word the learner has not been shown). New sentences must be written and checked by you before they go in; none have been invented. Generated by `node tools/selftest.js --gaps`, for a learner who has finished all earlier lessons.", "", "A word is listed under \"no sentence anywhere\" if no sentence in the whole curriculum contains it.", ""];
+  gaps.forEach((x) => gapLines.push("## " + x.id + " - " + x.title, "- Unit: " + x.unit + " (" + x.unitSents + " sentences in the unit)", "- Levels short of the aim: " + x.bad.join(", "), "- Words with no sentence anywhere: " + (x.noSent.length ? x.noSent.join("; ") : "none"), ""));
+});
+
+test("helper phrases: each is in an item that is not unsure, and none is a lesson item", () => {
+  const H = json(C.helpers), keys = new Set(items.map((i) => i._key));
+  assert.strictEqual(H.length, 16); assert.strictEqual(new Set(H.map((h) => h.ig)).size, 16);
+  H.forEach((h) => {
+    const from = items.find((i) => i.ig === h.from), p = toks3(h.ig), t = from ? toks3(from.ig) : [];
+    assert.ok(h.en && from && !from.unsure && t.some((_, i) => p.every((w, k) => t[i + k] === w)), h.ig);
+    assert.ok(!keys.has(h.ig), h.ig + " is also an item");
+  });
+});
+
+test("Got it on a helper or sentence card saves it as shown, and never changes a record", () => {
+  const next = { focus() {} }, id = "intro-iam", mine = lessons.find((l) => l.id === id), twoWords = { s: 3, seen: 5, wrong: 1, last: "2026-12-01", due: "2026-12-08" };
+  const saved = { xp: 10, completed: {}, words: { ["nwoke"]: twoWords, [mine.items[1].ig]: twoWords } };
+  const t = load({ [KEY]: JSON.stringify(saved) }, null, { ids: { next }, now: "2026-12-17T10:00:00" });
+  t.dbg.startLevel(id, "meet"); const R = t.dbg.R, helper = t.C.helpers.find((h) => h.ig === "A bụ m");
+  const cards = [{ type: "intro", item: { ig: helper.ig, en: helper.en, ex: helper.from, _key: helper.ig } }, { type: "intro", item: t.dbg.items().find((i) => i.ig === mine.items[0].ig) }, { type: "intro", item: t.dbg.items().find((i) => i.ig === mine.items[1].ig) }];
+  R.queue = [{ type: "card", text: "" }, ...cards, { type: "card", text: "" }]; R.i = 0; R.mode = "practice"; next.onclick(); // whichever step was drawn first: only moves on
+  while (R.i < 4) next.onclick();
+  const W = JSON.parse(t.ls[KEY]).words, shown = { s: 0, seen: 0, wrong: 0, due: "2026-12-17" };
+  assert.deepStrictEqual(W, { ["nwoke"]: twoWords, [mine.items[1].ig]: twoWords, [helper.ig]: shown, [mine.items[0].ig]: shown });
+  // a key without an item: loads again, and is in no list of words
+  const again = load({ [KEY]: t.ls[KEY] });
+  assert.deepStrictEqual(json(again.dbg.S.words), W); assert.ok(!again.dbg.items().some((i) => i._key === helper.ig) && !again.dbg.listenPool().some((p) => p.key === helper.ig));
+  again.dbg.grade(helper.from, true); assert.strictEqual(again.dbg.S.words[helper.from].s, 1, "shown today still counts as a first right answer");
+});
+
+test("all answers wrong, with mistakes coming back as in the app: no long run of one type, no typing too soon", () => {
+  const next = { focus() {} }, cont = { focus() {} }; let most = 0, played = 0;
+  ["greetings", "intro", "family", "arts", "time"].forEach((id) => {
+    const t = load({}, null, { ids: { next, cont } }), S = () => t.dbg.S;
+    t.C.sections.find((s) => s.id === id).lessons.filter((l) => !isRead(l)).forEach((l) => t.dbg.levelsFor(l).concat("recap", "recap").forEach((key) => {
+      t.dbg.startLevel(l.id, key); const R = t.dbg.R, before = json(S().words); played++;
+      while (t.dbg.R) {
+        const e = R.queue[R.i];
+        if (!e.item || e.type === "intro") { next.onclick(); continue; } // a card, a match, or the next step
+        if (e.type === "type" && long3(e.item)) assert.ok((before[e.item.ig] || { s: 0 }).s >= 1, "typed too soon: " + e.item.ig);
+        t.dbg.submit(false, ""); cont.onclick();
+      }
+      most = Math.max(most, longestRun(R.queue));
+    }));
+  });
+  console.log("    longest run of one type in " + played + " levels: " + most); assert.ok(most <= 3, "a run of " + most);
+});
+
+test("a carried extra sentence waits,and stays saved, until its words are shown", () => {
+  const t = load({}), S = t.dbg.S, les = t.dbg.findLesson("fam-core").les, it = les._sent.find((x) => toks3(x.ig).includes("enyi")), rec = { s: 0, seen: 1, wrong: 1, due: "2026-01-01" };
+  les.items.slice(0, 4).map((i) => i.ig).concat(it.ig).forEach((k) => { S.words[k] = Object.assign({}, rec); });
+  S.levels[les.id] = { r: { meet: { acc: 0, best: 0, n: 1 } }, carry: [it.ig].concat(les.items.slice(0, 3).map((i) => i.ig)) };
+  t.dbg.save(); t.dbg.startLevel(les.id, "build");
+  assert.ok(!t.dbg.R.queue.some((e) => e.item && e.item.ig === it.ig));
+  t.dbg.items().filter((i) => i._ctx.les === les).slice(0, 8).forEach((i) => { if (i.ig !== it.ig) t.dbg.R.missed.set(i.ig, i); }); // more mistakes than one level takes
+  t.dbg.finishRun(); assert.ok(JSON.parse(t.ls[KEY]).levels[les.id].carry.includes(it.ig));
+  items.forEach((i) => { t.dbg.S.words[i.ig] = Object.assign({}, rec); }); t.dbg.S.levels[les.id].carry = [it.ig];
+  assert.ok(t.dbg.buildLevel(les.id, "recap").some((e) => e.prev && e.item.ig === it.ig), "asked once every word is shown");
+});
+
+// What was right earlier in the same run does not make a sentence ready for typing.
+test("a run does not ask to type a sentence first answered right within it", () => {
+  const t = load({}), { dbg } = t, it = t.C.sections.flatMap((s) => s.lessons).filter((l) => l.type !== "letters" && !isRead(l)).flatMap((l) => l.items).find((x) => long3(x) && x.ig.split(/\s+/).length <= 6 && !x.ig.includes("…"));
+  it.ig.split(/\s+/).forEach((w) => items.filter((x) => dbg.strictKey(x.ig) === dbg.strictKey(w)).forEach((x) => dbg.grade(x.ig, true)));
+  const L = lessons.find((l) => l.items.some((x) => x.ig === it.ig)), types = () => { const s = new Set(); for (let k = 0; k < 200; k++) s.add(dbg.altType({ type: "mc-ig2en", item: it })); return s; };
+  dbg.S.words[it.ig] = { s: 0, seen: 0, wrong: 0, due: "2026-01-01" };
+  t.C.sections.flatMap((s) => s.lessons).flatMap((l) => l.items).filter((x) => x.ig.split(/\s+/).length <= 2).forEach((x) => { dbg.S.words[x.ig] ||= { s: 1, seen: 1, wrong: 0, due: "2026-01-01" }; });
+  dbg.startLevel(L.id, "meet"); dbg.grade(it.ig, true);
+  assert.ok(!types().has("type"), "typed in the run that taught it");
+  dbg.finishRun(); dbg.startLevel(L.id, "meet");
+  assert.ok(types().has("type"), "may be typed in a later run");
+});
+
+test("a miss saved by another tab is kept when this tab finishes the same level; a key no lesson holds is dropped", () => {
+  const L = lessons.find((l) => l.type !== "letters" && !isRead(l)), shared = {}, A = load(null, null, { sharedLs: shared }), B = load(null, null, { sharedLs: shared });
+  A.dbg.startLevel(L.id, "meet"); B.dbg.startLevel(L.id, "meet");
+  A.dbg.R.missed.set(L.items[0].ig, A.dbg.findLesson(L.id).les.items[0]); A.dbg.finishRun();
+  A.dbg.save(() => { A.dbg.S.levels[L.id].carry.push("no such word"); });
+  B.dbg.finishRun();
+  assert.deepStrictEqual(JSON.parse(shared[KEY]).levels[L.id].carry, [L.items[0].ig]);
+});
+
+test("daily test, practice, review and repeats show a sentence before asking it, if an old save never met it", () => {
+  const t = load({}), S = t.dbg.S; lessons.forEach((l) => { S.completed[l.id] = { times: 1, best: 80, date: "2026-11-01" }; });
+  let cards = 0;
+  const check = (q) => { const L = learner(t); assert.ok(q.length); q.forEach((e) => { if (e.type === "type" && long3(e.item)) assert.ok(L.share(e.item) >= 2 / 3 && (S.words[e.item.ig] || { s: 0 }).s >= 1, "typed too soon: " + e.item.ig);(e.type === "match" ? e.items : [e.item]).forEach((it) => assert.ok(!long3(it) || e.type === "intro" || L.shown.has(it.ig), e.type + " " + it.ig)); if (e.type === "intro") { cards++; L.meet(e.item); } }); };
+  for (let k = 0; k < 10; k++) check(t.dbg.buildReview(10));
+  C.sections.filter((s) => !s.reference).forEach((s) => { const sec = t.C.sections.find((x) => x.id === s.id); ["practice", "review"].forEach((kind) => check(t.dbg.nodeQueue(sec, kind, sec.lessons))); sec.lessons.filter((l) => !isRead(l)).forEach((l) => check(t.dbg.buildLesson(sec, l, { repeat: true }))); });
+  assert.ok(cards > 100);
+  items.forEach((it) => { S.words[it._key] = { s: 1, seen: 1, wrong: 0, due: "2026-01-01" }; });
+  for (let k = 0; k < 10; k++) assert.ok(t.dbg.buildReview(10).every((e) => e.type !== "intro"), "no cards for a learner with records");
 });
 
 test("data/sentences.js: valid shape, 3-8 words, no ig repeated in the curriculum or in itself", () => {
@@ -380,43 +565,27 @@ test("data/sentences.js: valid shape, 3-8 words, no ig repeated in the curriculu
     });
   });
   // app side: a SENTENCES item is used first and graded by ig; a duplicate of a curriculum ig and a bad entry are ignored
-  const L = lessons.find((l) => l.type !== "letters" && l.lessonMode !== "read" && l.items.length > 3), mine = { ig: L.items.filter((i) => i.ig.split(/s+/).length <= 2).slice(0, 2).map((i) => i.ig).join(" ") + " m ya", en: "Zzz is a test" }; // only taught words, or the app skips it
-  const t = load({}, { [L.id]: [mine, { ig: L.items[0].ig, en: "dup" }, { ig: "Bad", en: "" }] });
+  const L = lessons.find((l) => l.type !== "letters" && l.lessonMode !== "read" && l.items.length > 3), mine = { ig: L.items.filter((i) => i.ig.split(/s+/).length <= 2).slice(0, 2).map((i) => i.ig).join(" ") + " m ya", en: "Zzz is a test" }; // only words this learner has met, or the app skips it
+  const met = Object.fromEntries(L.items.map((i) => i.ig).concat("mụ", "ya").map((k) => [k, { s: 1, seen: 1, wrong: 0, due: "2026-01-01" }]));
+  const t = load({ [KEY]: JSON.stringify({ xp: 0, completed: {}, words: met }) }, { [L.id]: [mine, { ig: L.items[0].ig, en: "dup" }, { ig: "Bad", en: "" }] });
   assert.deepStrictEqual(json(t.dbg.findLesson(L.id).les._sent.map((i) => i.ig)), [mine.ig]);
   assert.ok([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].some(() => t.dbg.buildLevel(L.id, "recap").some((e) => e.item && e.item.ig === mine.ig)), "SENTENCES item is used in the recap");
   t.dbg.grade(mine.ig, true); assert.ok(t.dbg.S.words[mine.ig], "graded by ig");
 });
 
-// A borrowed sentence (another lesson's, or a data/sentences.js entry) may only hold words already taught at that point in the path.
-const pathSecs = (() => { const by = {}; C.sections.forEach((s) => (by[s.id] = s)); const o = C.stages.flatMap((st) => st.units.map((u) => by[u]).filter(Boolean)); return o.concat(C.sections.filter((s) => !o.includes(s) && !s.reference)); })();
-test("borrowed sentences contain only taught words (count must be 0); no sentence twice in a level", () => {
-  let borrowed = 0, bad = 0;
-  lessons.forEach((les) => dbg.levelsFor(les).forEach((key) => {
-    if (les.type === "letters" || les.lessonMode === "read") return;
-    for (let t = 0; t < 4; t++) dbg.buildLevel(les.id, key).forEach((e) => {
-      if (!e.item || les.items.includes(e.item)) return;
-      borrowed++; if (dbg.untaught(e.item, les)) { bad++; console.log("    untaught: " + les.id + "/" + key + ": " + e.item.ig); }
-    });
-  }));
-  console.log("    borrowed items: " + borrowed + ", with untaught words: " + bad);
-  assert.strictEqual(bad, 0);
-  let dups = 0, total = 0; // a repeat is only kept when dropping it would leave the level under 10 exercises
-  lessons.forEach((les) => dbg.levelsFor(les).forEach((key) => {
-    if (les.type === "letters" || les.lessonMode === "read") return;
-    const seen = new Set(); total++;
-    dbg.buildLevel(les.id, key).forEach((e) => { if (e.item && dbg.isSentEx(e) && !e.prev) { if (seen.has(e.item)) dups++; seen.add(e.item); } });
-  }));
-  console.log("    repeated sentence slots: " + dups + " in " + total + " levels");
-  assert.ok(dups <= total * 0.1, "too many repeated sentences per level");
-  // data/sentences.js entries no lesson can ever use (a word untaught even at the end of the next unit) -> docs/SENTENCE-GAPS.md
-  const SENT = base.W.SENTENCES, dead = []; let entries = 0;
-  Object.keys(SENT).forEach((id) => SENT[id].forEach((x) => {
-    entries++;
-    const si = pathSecs.findIndex((s) => s.lessons.some((l) => l.id === id)), end = (pathSecs[si + 1] || pathSecs[si]).lessons.slice(-1)[0];
-    if (dbg.untaught(x, dbg.findLesson(id).les) && dbg.untaught(x, end)) dead.push({ id, x, miss: x.ig.split(/\s+/).filter((w) => dbg.untaught({ ig: w }, end)) });
-  }));
+test("a sentence is rarely repeated in a level; data/sentences.js entries no lesson can use are listed", () => {
+  let dups = 0; // a repeat is only kept when dropping it would leave the level under 10 exercises
+  courseRuns.forEach(({ q }) => { const seen = new Set(); q.forEach((e) => { if (e.item && dbg.isSentEx(e) && !e.prev) { if (seen.has(e.item)) dups++; seen.add(e.item); } }); });
+  console.log("    repeated sentence slots: " + dups + " in " + courseRuns.length + " levels");
+  assert.ok(dups <= courseRuns.length * 0.1, "too many repeated sentences per level: " + dups + " in " + courseRuns.length);
+  // data/sentences.js entries no lesson can ever use (a word not shown even at the end of the next unit) -> docs/SENTENCE-GAPS.md
+  const SENT = base.W.SENTENCES, dead = [], K = finishedBefore(); let entries = 0;
+  pathSecs.forEach((sec, si) => {
+    [sec, pathSecs[si + 1] || sec].forEach((s) => s.lessons.forEach((l) => l.items.forEach(K.meet)));
+    sec.lessons.forEach(({ id }) => (SENT[id] || []).forEach((x) => { entries++; if (K.share(x) < 1) dead.push({ id, x, miss: K.missing(x) }); }));
+  });
   console.log("    data/sentences.js entries never usable: " + dead.length + " of " + entries);
-  const L = gapLines.concat(["", "# Sentences in data/sentences.js that can never be used yet", "", "**For the parent:** each entry below has at least one word that no short item (one or two words) in the curriculum teaches before the end of the next unit, so the app never shows it (a borrowed sentence may only use taught words). Either teach the missing word in a lesson, or change or remove the sentence. Nothing was changed in the Igbo. " + dead.length + " of " + entries + " entries. Generated by `node tools/selftest.js`.", ""]);
+  const L = gapLines.concat(["", "# Sentences in data/sentences.js that can never be used yet", "", "**For the parent:** each entry below has at least one word that no short item (one or two words) or helper phrase in the curriculum teaches before the end of the next unit, so the app never shows it (a borrowed sentence may only use words the learner has been shown). Either teach the missing word in a lesson, or change or remove the sentence. Nothing was changed in the Igbo. " + dead.length + " of " + entries + " entries. Generated by `node tools/selftest.js`.", ""]);
   let last = ""; dead.forEach((d) => { if (d.id !== last) { L.push("## " + d.id); last = d.id; } L.push("- " + d.x.ig + " (" + d.x.en + ") - untaught: " + d.miss.join(", ")); });
   if (process.argv.includes("--gaps")) fs.writeFileSync(path.join(ROOT, "docs", "SENTENCE-GAPS.md"), L.join("\n") + "\n");
 });
