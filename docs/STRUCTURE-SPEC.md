@@ -108,6 +108,7 @@ S.completed["<lessonId>"]   // unchanged shape {times,best,date}; set when done 
 | `intro` | badge "New word" / "New phrase", button "Got it" | Have | autoplay if present | any level with a new item | A card, not a question: word, sound, meaning, example, tip. Replaced `new-word` on 17 Dec 2026 (see "Show, then ask"). |
 | `mc-ig2en` | "What does this mean?" | Have | optional | all | 3-4 options; no two options with the same meaning (`enOverlap`). |
 | `mc-en2ig` | "How do you say this in Igbo?" | Have | optional | L2, L3 | as above. |
+| `pic-mc` | "Which one is <Igbo>?" | Have (18 Dec 2026) | optional | levels, for items with `img` | 3-4 pictures in a 2x2 grid, only items with `img`, never a second picture that also fits the word (`PIC_CLASH`); alt text is the English meaning. Recognition: may be the first question after the card. Replaces one `mc-*` question per item per level. |
 | `bank` Igbo -> English | "Tap what this means" | New direction | optional | L1, L2 | 3-6 English tiles. |
 | `bank` English -> Igbo | "Translate this sentence" | Have | optional | L1-L3, HARD | 3-8 tiles including 1-2 decoys (cap 8; longer sentences become mc only). All tiles lower-case (removes the capital giveaway), no punctuation tiles, no dotted-twin decoys (i/ị) outside typing, accept `alt` orders. |
 | `type` | "Write this in Igbo" | Have | no | L2 (1), L3 (2-3), HARD | Answer up to 6 words. Dotted-vowel key row stays. Accept all `alt` and every item sharing the English meaning (review fix #1). Dots/tones ignored = "almost". |
@@ -122,7 +123,7 @@ S.completed["<lessonId>"]   // unchanged shape {times,best,date}; set when done 
 | `tf` | "True or false?" | New | no | Dialogue node | English statement about the dialogue. |
 | `next-line` | "What comes next?" | New | optional | Dialogue node | 3 options. |
 
-"Select the correct image" and any picture-based type are NOT possible: the app has no images and we have no illustration budget. Do not plan for them.
+Pictures: since 18 Dec 2026 the first 20 words have their own pictures (see "Pictures" below) and the `pic-mc` question. Other picture types are not planned.
 
 Wording rules: imperative, 5 words or fewer, sentence case. Keep our rotating Igbo praise ("Ọ dị mma! (Good!)"). Wrong answer: "Correct answer: X", underline the differing word when only one differs. Counter bug (review #7): show "n of N" with fixed N and a separate "+ review" count.
 
@@ -270,6 +271,12 @@ Counts: GUIDES 60 units (all non-reference units, 5 key phrases each, 33 key phr
 - At most two items wait for their first question, so there are never more than two cards in a row. The "harder" headings give way to two phrase cards.
 - Cards are not questions: the counter at the top skips them. A level has 8 to 15 questions, and cards plus questions stay at 15 or fewer. Reading lessons have 5 sentences and only ask for the meaning, so some of their levels have 5 questions.
 - `seen: 0` means shown but never answered. Such a word is not counted as learned, is not in the daily test, is new in Listen and speak, and gets its card again in lessons and practice.
+
+### Pictures (18 Dec 2026)
+- An item may have `img: "img/words/<name>.webp"` (320 px WebP, made for this app in the low-poly town style). 20 items have one: six people in `intro-age`, fourteen foods in `food-basics` and `food-more`.
+- The picture shows above the word on the `intro` card and, smaller, on the answer sheet. Items without `img` look as before. Pictures keep their dusk background in light and dark.
+- `pic-mc` "Which one is X?": in a level, the first `mc-ig2en` or `mc-en2ig` of each item with a picture becomes `pic-mc`. Options come only from items with `img`, the answer's unit first. A broad word never sits with a picture it also fits: onye with any person, nwa with nwa nwoke or nwa nwaanyị, anụ with ọkụkọ or azụ, nri with any food (`PIC_CLASH` in `js/app.js`).
+- Graded like `mc-en2ig`. `tools/checkdata.js` checks every `img` path; `tools/selftest.js` checks the playthroughs.
 
 ### Tap a word for its meaning (17 Dec 2026)
 - `tapHtml` turns Igbo text into buttons. Every place that shows Igbo to read uses it: questions, cards, stories, speaking and the answer sheet. Not answer options, tiles, pairs, letters, reading lessons or Listen and speak.
