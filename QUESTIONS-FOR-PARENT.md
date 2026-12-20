@@ -758,3 +758,18 @@ The app now shows these on a card just before the first sentence that needs them
 | T14 | Ebee ka | where (from: Ebee ka ahịa dị?) | |
 | T15 | nọ | is at / is in (a place) (from: Akụnna nọ n'ime ụlọ) | |
 | T16 | dị | is (from: Ofe a dị ụtọ) | |
+
+## U. Word pictures (Dec 2026)
+
+The app now shows a picture on the card of 20 early words (More → Sources says how they were made). Open each word's card and say if the picture looks right for an Igbo home.
+
+| # | Word | Question | Parent says |
+|---|------|----------|-------------|
+| U1 | ji | Does it look like Igbo yam (not cassava)? | |
+| U2 | ofe | Does the bowl look like an Igbo soup? | |
+| U3 | ugu | Do the leaves look like ugu? | |
+| U4 | ose | Do the peppers look right? | |
+| U5 | achịcha | The picture is a loaf of bread. Is that what achịcha should show? | |
+| U6 | mmanụ | The picture is red palm oil. Is that right for mmanụ? | |
+| U7 | oroma | The picture is a green Nigerian orange. Is that right? | |
+| U8 | onye, nwoke, nwaanyị, nwa, nwa nwoke, nwa nwaanyị | Do the people's clothes look like everyday Nigerian clothes? | |

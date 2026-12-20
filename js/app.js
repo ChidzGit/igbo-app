@@ -851,6 +851,29 @@
     },
     bind() { bindMc(); }
   };
+  // Word pictures. The alt text is the English meaning, so a picture never gives the Igbo away.
+  const picHtml = (it, cls) => it.img ? `<img class="mi-pic${cls ? " " + cls : ""}" src="${esc(it.img)}" alt="${esc(enRaw(it))}" width="320" height="320" loading="lazy" decoding="async">` : "";
+  // A broad word is never offered with a picture it also fits: [word, ...words whose picture would also be right for it].
+  const PIC_CLASH = [["onye", "nwoke", "nwaanyị", "nwa", "nwa nwoke", "nwa nwaanyị"], ["nwa", "nwa nwoke", "nwa nwaanyị"], ["anụ", "ọkụkọ", "azụ"],
+    ["nri", "mmiri", "ji", "ofe", "osikapa", "anụ", "azụ", "ọkụkọ", "achịcha", "ose", "nnu", "mmanụ", "oroma", "ugu"]];
+  const picClash = (a, b) => PIC_CLASH.some(([w, ...l]) => (a.ig === w && l.includes(b.ig)) || (b.ig === w && l.includes(a.ig)));
+  // 3 or 4 pictures, the answer's own unit first, no two where one also fits the other's word (broad words go last); null when there are too few.
+  function picOpts(it) {
+    const out = [it];
+    const broad = (p) => PIC_CLASH.some(([w]) => w === p.ig);
+    shuffle(ALL_ITEMS().filter((p) => p.img && p !== it && !enOverlap(it, p))).sort((a, b) => (b._ctx.sec === it._ctx.sec) - (a._ctx.sec === it._ctx.sec) || broad(a) - broad(b))
+      .forEach((p) => { if (out.length < 4 && !out.some((o) => picClash(o, p))) out.push(p); });
+    return out.length >= 3 ? shuffle(out) : null;
+  }
+  EXT["pic-mc"] = {
+    render(ex, c) {
+      const it = ex.item;
+      R.state.correct = it._key; R.state.solution = it.ig;
+      return { body: `${c.head(`Which one is <span class="mi-ig">${tapHtml(it)}</span>?`)}<div class="mi-prompt-word">${c.listen(it)}${it.unsure ? flagHtml(true) : ""}</div>
+        <div class="mi-choices mi-pics">${ex.pics.map((o, k) => `<button class="mi-choice mi-pic-choice" aria-pressed="false" data-v="${esc(o._key)}"><span class="mi-choice-key text-caption" aria-hidden="true">${k + 1}</span>${picHtml(o)}</button>`).join("")}</div>`, foot: checkBtn(c.btn) };
+    },
+    bind() { bindMc(); }
+  };
   const isCard = (e) => e.type === "intro"; // a card shows an item; everything else asks
   // Another question on the same item stays when this one goes.
   const spare = (body, e) => body.some((x) => x !== e && x.item === e.item && !isCard(x));
@@ -1026,6 +1049,8 @@
     let body = norm.slice(0, room);
     if (S.speakOn && key !== "meet" && Math.random() < 0.25) { const c = body.filter((e) => e.item && !e.first && !isCard(e) && audioFor(e.item)); if (c.length) pick(c, 1)[0].type = "speak"; }
     applyExtras(body, key, les, mkx, lv); addSentences(body, hard, key, pool, lv); dedupeSentences(body, hard, pool, lv);
+    const pictured = new Set(); // a word with a picture: its first "choose" question becomes a picture question
+    body.forEach((e) => { const p = e.item?.img && !pictured.has(e.item) && (e.type === "mc-ig2en" || e.type === "mc-en2ig") && picOpts(e.item); if (p) { pictured.add(e.item); Object.assign(e, { was: e.type, type: "pic-mc", pics: p }); } });
     const gate = cardGate(cards), past = [], cardsInRow = () => { let n = 0; while (n < past.length && isCard(past[past.length - 1 - n])) n++; return n; };
     const helpersFor = (e) => isCard(e) || now.fits(e.type, e.item, les, []) ? [] : now.cover(e.item).cards;
     const ready = (e) => {
@@ -1047,6 +1072,7 @@
       return add;
     };
     body = smooth(body, { ready, place });
+    let pics = 0; body.forEach((e) => { if (isCard(e) || e.type === "card") return; pics = e.type === "pic-mc" ? pics + 1 : 0; if (pics > 2) { e.type = e.was; delete e.pics; pics = 0; } }); // cards between them do not break a run of picture questions
     carry.forEach((it) => body.push(...place(mkx(typeOpts(it, now).bank && now.fits("bank", it, les) ? "bank" : choices()[0], it, { prev: true }))));
     const out = body.slice();
     lastSent[les.id] = new Set(body.concat(hard).filter(isSentEx).map((e) => e.item.ig));
@@ -1158,7 +1184,7 @@
       const it = ex.item;
       body = `<div class="mi-card mi-intro">
         <span class="mi-badge mi-badge--new text-label">New ${ex.letters ? "letter" : wordCount(it.ig) > 1 ? "phrase" : "word"}</span>
-        <div class="mi-intro-word"><span class="mi-ig text-word">${it._ctx && isSent(it) ? tapHtml(it) : esc(it.ig)}</span>${listen(it)}</div>
+        ${picHtml(it)}<div class="mi-intro-word"><span class="mi-ig text-word">${it._ctx && isSent(it) ? tapHtml(it) : esc(it.ig)}</span>${listen(it)}</div>
         <p class="mi-intro-gloss text-gloss mi-muted">${esc(it.en)}${flag(it)}</p>
         ${it.ex ? `<div class="mi-inset text-gloss">Example: <span class="mi-ig mi-ig-em">${it._ctx ? esc(it.ex) : tapHtml({ ig: it.ex })}</span></div>` : ""}
         ${it.note ? `<div class="mi-inset text-gloss"><b>Tip:</b> ${esc(it.note)}</div>` : ""}
@@ -1493,7 +1519,7 @@
     const sol = showSol ? `Correct answer: <span class="${igSol ? "mi-ig " : ""}mi-ig-em">${igSol ? tapHtml(solution === it.ig ? it : { ig: solution }) : esc(solution)}</span>`
       : `<span class="mi-ig mi-ig-em">${tapHtml(it)}</span> means ${esc(it.en)}`;
     foot.innerHTML = `<p class="mi-sheet-head text-heading"><span class="mi-sheet-mark">${ok ? ICON.check : ICON.close}</span>${esc(msg)}</p>
-      <div class="mi-sheet-sol text-body"><span>${sol}</span>${speakerBtn(it, false)}</div>
+      ${ex.type === "pic-mc" && ok ? "" : picHtml(it, "mi-pic--sm")}<div class="mi-sheet-sol text-body"><span>${sol}</span>${speakerBtn(it, false)}</div>
       ${!ok && (it.note || (ex.lesson && ex.lesson.tip)) ? `<p class="mi-sheet-note mi-sheet-tip text-caption"><b>Tip:</b> ${esc(shortTip(it.note || ex.lesson.tip))}</p>` : ""}
       ${it.unsure ? `<p class="mi-sheet-note text-caption">${flagHtml(true)} Still being checked with a native speaker.</p>` : ""}
       <button class="mi-btn mi-btn--block text-button${ok ? "" : " mi-btn--danger"}" id="cont">Continue</button>`;
@@ -2392,7 +2418,7 @@
         <p class="text-gloss">Standard Igbo is used (based on the Owerri/Umuahia dialects). Your family's dialect may differ — that's normal!</p>
         ${C.changelog ? `<details><summary>What's new</summary><div>${C.changelog.slice(0, 5).map((c) => `<h3 class="text-label mi-muted">${esc(c.date)} · v${esc(c.version)}</h3><ul class="mi-list text-gloss">${c.changes.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`).join("")}</div></details>` : ""}
       </div>
-      <div class="mi-card"><h2 class="text-heading">Free sources used</h2><ul class="mi-list text-gloss">${C.sources.map((s) => `<li><a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.name)}</a> — <span class="mi-muted">${esc(s.note)}</span></li>`).join("")}</ul></div>
+      <div class="mi-card"><h2 class="text-heading">Free sources used</h2><ul class="mi-list text-gloss">${C.sources.map((s) => `<li><a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.name)}</a> — <span class="mi-muted">${esc(s.note)}</span></li>`).join("")}<li>Word pictures — <span class="mi-muted">made for this app with an AI image generator</span></li></ul></div>
       <div class="mi-card" id="audio-credits"><h2 class="text-heading">Audio credits</h2>
         <p class="text-gloss">Native-speaker recordings come from <a href="https://lingualibre.org" target="_blank" rel="noopener">Lingua Libre</a>, a Wikimedia project where volunteers record words in their language, via <a href="https://commons.wikimedia.org/wiki/Category:Lingua_Libre_pronunciation-ibo" target="_blank" rel="noopener">Wikimedia Commons</a>. Each clip is free to reuse under the licence shown. Daalụ to every speaker!</p>
         <p class="text-gloss">More recordings come from the <a href="https://huggingface.co/datasets/nkowaokwu/ibo-dict" target="_blank" rel="noopener">Nkọwa okwu / IgboAPI dataset</a> by Nkọwa okwu and the IgboAPI contributors, used under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>. Clips were selected to match the words in this app and renamed (a few were converted to MP3). The volume of most clips from both sources was also evened out; each adjusted clip keeps the licence shown.</p>
@@ -2651,6 +2677,6 @@
     if (!document.hidden && syncFromStorage()) onExternalSync();
   });
   window.addEventListener("pagehide", interruptListen);
-  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { tapHtml, meaningHtml, learnedItems, listenPool, planListen, startListen, listenAct, leaveRun, playClip, stopAudio, units, nextSkill, okState, typedGrade, grade, save, liveStreak, markActive, finishRun, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, buildReview, buildLesson, altType, submit, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx, dlgTf, plain, enOverlap, numVal });
+  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { tapHtml, meaningHtml, learnedItems, listenPool, planListen, startListen, listenAct, leaveRun, playClip, stopAudio, units, nextSkill, okState, typedGrade, grade, save, liveStreak, markActive, finishRun, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, buildReview, buildLesson, altType, submit, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx, dlgTf, plain, enOverlap, numVal, picOpts, picClash, PIC_CLASH });
   renderRoute();
 })();

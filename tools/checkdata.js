@@ -77,6 +77,10 @@ for (const [word, e] of clips) {
   else if (!existsExact(e.file)) fail(`Recording for "${word}" points at ${e.file}, which is not in the repository (check spelling and capital letters).`);
 }
 
+// c2. every word picture is on disk
+const pics = cur.c.sections.flatMap((s) => s.lessons.flatMap((l) => (l.items || []).filter((it) => "img" in it)));
+for (const it of pics) if (typeof it.img !== "string" || !existsExact(it.img)) fail(`Picture for "${it.ig}" points at ${it.img}, which is not in the repository (check spelling and capital letters).`);
+
 // d. every file the service worker precaches is on disk
 const sw = fs.readFileSync(path.join(ROOT, "sw.js"), "utf8");
 const m = sw.match(/const SHELL = (\[[\s\S]*?\]);/);
@@ -88,4 +92,4 @@ if (problems.length) {
   console.error(problems.map((p) => "FAIL  " + p).join("\n") + `\n\n${problems.length} problem(s) found.`);
   process.exit(1);
 }
-console.log(`ok  ${cur.lessons.length} lessons, ${cur.sections.length} sections, ${retired.size} retired ids, ${clips.length} recordings, ${shell.length} shell files`);
+console.log(`ok  ${cur.lessons.length} lessons, ${cur.sections.length} sections, ${retired.size} retired ids, ${clips.length} recordings, ${pics.length} pictures, ${shell.length} shell files`);
