@@ -78,6 +78,7 @@
   // stops whatever is playing, rewinds to 0 and calls play() synchronously inside the
   // click handler, which is what iOS Safari needs to allow playback.
   let player = null, playingBtn = null, playToken = 0, playFail = null, hooks = null, stallTimer = null;
+  const SLOW = 0.7; // the browser keeps the pitch, so the tones stay
   const STALL_MS = 12000; // with hooks: give up after this long without playback progress
   function dropHooks() { hooks = null; clearTimeout(stallTimer); }
   function watchStall() {
@@ -112,7 +113,7 @@
   }
   function stopAudio() { playToken++; playFail = null; dropHooks(); if (player) { try { player.pause(); } catch (e) {} } clearPlaying(); }
   // Optional on = { ended, failed, paused }: called for this clip only, never after stopAudio or another playClip.
-  function playClip(file, btn, auto, on) {
+  function playClip(file, btn, auto, on, rate = 1) {
     const p = getPlayer();
     try { p.pause(); } catch (e) {}
     clearPlaying();
@@ -133,6 +134,7 @@
     if (btn) btn.classList.add("is-playing");
     if (p.src !== url || p.error) { p.src = url; try { p.load(); } catch (e) {} }
     else { try { p.currentTime = 0; } catch (e) { /* metadata not loaded yet: starts at 0 anyway */ } }
+    p.playbackRate = rate; // set on every play, after load() (which resets it)
     let pr;
     try { pr = p.play(); } catch (e) { handleAudioFail(token); return; }
     // Autoplay blocked or interrupted by another clip: just drop the playing state.
@@ -145,9 +147,10 @@
   }
   // 🔊 control: plays in-app when we have a clip, otherwise links to Nkọwa okwu.
   // SpeakerButton (44px). badge=true adds the "native speaker" Badge after in-app clips.
-  function speakerBtn(it, badge) {
+  const slowBtn = (a) => `<button type="button" class="mi-speaker mi-slow text-label" data-audio="${esc(a.file)}" data-slow title="Play slowly" aria-label="Slow replay">Slow</button>`;
+  function speakerBtn(it, badge, slow) {
     const a = audioFor(it);
-    if (a) return `<button type="button" class="mi-speaker" data-audio="${esc(a.file)}" title="Play native speaker audio" aria-label="Play ${esc(it.ig)}">${ICON.speaker}</button>${badge ? `<span class="mi-badge mi-badge--native text-label" title="Recorded by a native speaker">native speaker</span>` : ""}`;
+    if (a) return `<button type="button" class="mi-speaker" data-audio="${esc(a.file)}" title="Play native speaker audio" aria-label="Play ${esc(it.ig)}">${ICON.speaker}</button>${slow ? slowBtn(a) : ""}${badge ? `<span class="mi-badge mi-badge--native text-label" title="Recorded by a native speaker">native speaker</span>` : ""}`;
     return `<a class="mi-speaker mi-speaker--link" href="${listenUrl(it.ig)}" target="_blank" rel="noopener" title="Hear it on Nkọwa okwu" aria-label="Hear ${esc(it.ig)} on Nkọwa okwu (opens a new tab)">${ICON.speaker}</a>`;
   }
   const famSaid = (it) => /^(yes|diff)$/.test(S.family?.[it.ig]?.v);
@@ -159,7 +162,7 @@
   }
   document.addEventListener("click", (e) => {
     const b = e.target.closest && e.target.closest("button[data-audio]");
-    if (b) { e.preventDefault(); e.stopPropagation(); playClip(b.dataset.audio, b); }
+    if (b) { e.preventDefault(); e.stopPropagation(); playClip(b.dataset.audio, b, false, undefined, "slow" in b.dataset ? SLOW : 1); }
   }, true);
 
   /* ───────────── catalogue ───────────── */
@@ -786,7 +789,7 @@
   const hlSentence = (it, side) => { const n = wordCount(it.ig); return tapHtml(it, { hl: (k) => side === "s" ? k < 2 : k >= n - 2 }); };
 
   // Shared bits for the new types.
-  const listenOnly = (it) => { const a = audioFor(it); return `<button type="button" class="mi-speaker mi-speaker--big" data-audio="${esc(a.file)}" title="Play the audio" aria-label="Play the audio">${ICON.speaker}</button>`; };
+  const listenOnly = (it) => { const a = audioFor(it); return `<button type="button" class="mi-speaker mi-speaker--big" data-audio="${esc(a.file)}" title="Play the audio" aria-label="Play the audio">${ICON.speaker}</button>${slowBtn(a)}`; };
   const checkBtn = (btn) => btn("check", "Check").replace(">Check", " disabled>Check");
   const skipListen = '<button class="mi-btn mi-btn--secondary mi-btn--block text-button mi-mt-2" id="skip-listen" type="button">Can\'t listen now</button>';
   function bindSkipListen(ex, to) {
@@ -1237,7 +1240,7 @@
       const it = ex.item;
       body = `<div class="mi-card mi-intro">
         <span class="mi-badge mi-badge--new text-label">New ${ex.letters ? "letter" : wordCount(it.ig) > 1 ? "phrase" : "word"}</span>
-        ${picHtml(it)}<div class="mi-intro-word"><span class="mi-ig text-word">${it._ctx && isSent(it) ? tapHtml(it) : esc(it.ig)}</span>${listen(it)}</div>
+        ${picHtml(it)}<div class="mi-intro-word"><span class="mi-ig text-word">${it._ctx && isSent(it) ? tapHtml(it) : esc(it.ig)}</span>${speakerBtn(it, true, true)}</div>
         <p class="mi-intro-gloss text-gloss mi-muted">${esc(it.en)}${flag(it)}</p>
         ${it.ex ? `<div class="mi-inset text-gloss">Example: <span class="mi-ig mi-ig-em">${it._ctx ? esc(it.ex) : tapHtml({ ig: it.ex })}</span></div>` : ""}
         ${it.note ? `<div class="mi-inset text-gloss"><b>Tip:</b> ${esc(it.note)}</div>` : ""}
@@ -1249,7 +1252,7 @@
       let correct, opts, prompt, label;
       if (hear) {
         correct = it.ig; opts = shuffle([it, ...distract(it, "ig", 3)]).map((o) => o.ig);
-        if (audioFor(it) && !ex.noAudio) { label = "Which letter do you hear?"; prompt = listen(it); foot += skipListen; }
+        if (audioFor(it) && !ex.noAudio) { label = "Which letter do you hear?"; prompt = speakerBtn(it, true, true); foot += skipListen; }
         else { label = "Which letter sounds like this?"; prompt = letterHintHtml(it); }
       } else {
         const w = letterWord(it); correct = w; label = "Which word starts with this letter?";

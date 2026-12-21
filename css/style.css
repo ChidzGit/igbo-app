@@ -579,7 +579,8 @@ main > .mi-stat-tiles { margin: 0 0 var(--space-4); }
 /* ---------- New exercise types (WP G) ---------- */
 .mi-speaker--big { width: calc(var(--mic) * 0.9); height: calc(var(--mic) * 0.9); border-radius: var(--radius-lg); }
 .mi-speaker--big .mi-icon { width: calc(var(--icon) * 1.5); height: calc(var(--icon) * 1.5); }
-.mi-listen { display: inline-flex; }
+.mi-listen { display: inline-flex; align-items: center; gap: var(--space-3); }
+.mi-slow { width: auto; min-width: var(--control-sm); padding: 0 var(--space-3); }
 .mi-pat { display: grid; gap: var(--space-2); margin: 0 0 var(--space-5); }
 .mi-pat-ex { padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); background: var(--surface-sunken); }
 .mi-pat-ex p { margin: 0; }

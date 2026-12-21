@@ -1122,6 +1122,21 @@ test("listen: clip callbacks of a stopped or replaced clip are ignored; blocked,
   assert.strictEqual(t.toasts.length, 0); t.dbg.playClip("g.mp3"); assert.deepStrictEqual(t.toasts, ["Could not play this sound."]); // ordinary buttons as before
 });
 
+test("Slow plays the clip at 0.7 and every other play is at normal speed; no button without a recording", () => {
+  const t = stage({}), rates = [], play = t.player.play, sec = t.C.sections.find((s) => s.id === "family");
+  t.player.load = function () { this.playbackRate = 1; }; // as browsers do
+  t.player.play = function () { rates.push(this.playbackRate); return play.call(this); };
+  const press = (dataset) => { const b = { dataset, classList: { add() {}, remove() {} } }; t.emit("doc:click", { target: { closest: (q) => (q === "button[data-audio]" ? b : null) }, preventDefault() {}, stopPropagation() {} }); };
+  press({ audio: "a.mp3", slow: "" }); press({ audio: "a.mp3" }); press({ audio: "a.mp3", slow: "" }); t.dbg.playClip("a.mp3", null, true); press({ audio: "b.mp3", slow: "" });
+  assert.deepStrictEqual(rates.splice(0), [0.7, 1, 0.7, 1, 0.7]);
+  t.begin(sec); t.run(60000); assert.ok(rates.length && rates.every((r) => r === 1), "Listen and speak is at normal speed");
+  const next = { focus() {} }, page = new Proxy({ innerHTML: "" }, { get: (o, k) => (k in o ? o[k] : k === "querySelectorAll" ? () => [] : stub[k]) }), u = load({}, null, { ids: { next }, app: page });
+  const card = (it, type) => { u.dbg.startLevel("intro-iam", "meet"); const R = u.dbg.R; R.queue = [{ type: "card", text: "" }, { type, item: it, lesson: it._ctx.les }]; R.i = 0; next.onclick(); return page.innerHTML; };
+  const its = u.dbg.items(), voiced = its.find((i) => u.dbg.okListenTap(i)), mute = its.find((i) => i._ctx.les.type !== "letters" && !Object.keys(u.W.AUDIO).some((k) => k.normalize("NFC") === i.ig.normalize("NFC")) && !i.alt);
+  ["intro", "listen-mc", "listen-tap"].forEach((type) => assert.ok(/<button[^>]*data-slow/.test(card(voiced, type)), type));
+  assert.ok(!card(mute, "intro").includes("data-slow"));
+});
+
 test("listen: a failed clip is never skipped; Try again replays it in the tap", () => {
   const t = stage({}); t.begin(t.dbg.units.get("greetings")); const R = t.dbg.R;
   while (R.phase !== "reveal") t.run(100);
