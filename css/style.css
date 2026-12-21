@@ -688,6 +688,8 @@ main { flex: 1; min-width: 0; }
 .missionline { min-height: 41px; }
 .missionline small { letter-spacing: 1.15px; }
 .unitlink { font-size: 13px; color: var(--ink); gap: 3px; min-height: 44px; }
+.missionline .unitlink { min-width: 44px; }
+.mi-card .mi-list a { display: inline-block; min-width: var(--tap-min); padding-block: 12px; }
 .unitlink .icon,.shortcut .icon:last-child { width: 16px; }
 .mission h2 { letter-spacing: -.65px; margin:-1px 0 5px; }
 .level { font-size: 14px; color: var(--ink-muted); gap: 7px; }
