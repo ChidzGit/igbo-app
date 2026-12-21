@@ -22,6 +22,10 @@
   const toastMs = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--dur-toast")) || 2200;
   function toast(msg) { const t = document.createElement("div"); t.className = "mi-toast text-body"; t.setAttribute("role", "status"); t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), toastMs()); }
 
+  // Screen readers need the language. One place tags every rendered .mi-ig; named elements have English labels, so they are left alone.
+  const tagIgbo = (root) => root.querySelectorAll(".mi-ig:not([lang]):not([aria-label]), #built.mi-ig > :not([lang])").forEach((el) => el.setAttribute("lang", "ig"));
+  if (window.MutationObserver) new MutationObserver(() => tagIgbo(document)).observe(document.body, { childList: true, subtree: true });
+
   /* Interface icons: inline SVG, 24×24, 2px round stroke, currentColor (design system v2). */
   const svg = (inner, cls) => `<svg class="mi-icon${cls ? " " + cls : ""}" viewBox="0 0 24 24" aria-hidden="true">${inner}</svg>`;
   const ICON = {
@@ -41,7 +45,7 @@
     chat: svg('<path d="M4 5h11a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H9l-4 3.5V14a2 2 0 0 1-1-1.7V7a2 2 0 0 1 1-2z"/><path d="M19 9h1a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1v3l-3-3h-5"/>'),
     book: svg('<path d="M4 19V5a2 2 0 0 1 2-2h14v16H6a2 2 0 0 0-2 2z"/><path d="M8 7h8"/>')
   };
-  const flagHtml = (full, said) => `<span class="mi-flag text-label" title="Waiting for a native speaker to confirm"${full ? "" : ' aria-label="Being checked"'}>⚑${full ? said ? " family answered" : " being checked" : ""}</span>`;
+  const flagHtml = (full, said) => `<span class="mi-flag text-label" lang="en" title="Waiting for a native speaker to confirm"${full ? "" : ' aria-label="Being checked"'}>⚑${full ? said ? " family answered" : " being checked" : ""}</span>`;
   // Last 7 days as a streak row: a day counts when any XP was earned on it.
   function weekRow() {
     const names = ["S", "M", "T", "W", "T", "F", "S"], t = today();
