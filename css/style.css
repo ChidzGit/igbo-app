@@ -398,6 +398,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .mi-word-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: calc(var(--tap-min) + var(--space-4)); padding: var(--space-2) 0; border-bottom: 1px solid var(--line); }
 .mi-word-row:last-child { border-bottom: 0; }
 .mi-word-row-main { min-width: 0; }
+button.mi-word-row-main { flex: 1; flex-direction: column; align-items: stretch; gap: 0; min-height: var(--tap-min); color: inherit; font: inherit; text-align: left; }
 .mi-word-row-ig { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); margin: 0; }
 .mi-word-row-en { margin: 0; color: var(--ink-muted); }
 .mi-word-row-side { display: flex; align-items: center; gap: var(--space-3); flex: none; }

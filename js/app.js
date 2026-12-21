@@ -151,9 +151,10 @@
     return `<a class="mi-speaker mi-speaker--link" href="${listenUrl(it.ig)}" target="_blank" rel="noopener" title="Hear it on Nkọwa okwu" aria-label="Hear ${esc(it.ig)} on Nkọwa okwu (opens a new tab)">${ICON.speaker}</a>`;
   }
   // WordRow: Igbo + flag, English (· section), optional strength meter, speaker.
-  function wordRow(it, sub, strength) {
+  function wordRow(it, sub, strength, opens) { // opens: the text is a button for the word's detail view
     const side = (strength === undefined ? "" : `<span class="mi-strength" title="Strength ${strength}/5" aria-label="Strength ${strength} of 5">${[1, 2, 3, 4, 5].map((n) => `<i class="${n <= strength ? "is-on" : ""}"></i>`).join("")}</span>`) + speakerBtn(it, false);
-    return `<div class="mi-word-row"><div class="mi-word-row-main"><p class="mi-word-row-ig mi-ig text-option">${esc(it.ig)}${it.unsure ? " " + flagHtml(false) : ""}</p><p class="mi-word-row-en text-caption">${esc(sub)}</p></div><div class="mi-word-row-side">${side}</div></div>`;
+    const p = opens ? "span" : "p", main = opens ? `button type="button" data-word="${esc(it._key)}" aria-haspopup="dialog"` : "div";
+    return `<div class="mi-word-row"><${main} class="mi-word-row-main"><${p} class="mi-word-row-ig mi-ig text-option">${esc(it.ig)}${it.unsure ? " " + flagHtml(false) : ""}</${p}><${p} class="mi-word-row-en text-caption">${esc(sub)}</${p}></${opens ? "button" : "div"}><div class="mi-word-row-side">${side}</div></div>`;
   }
   document.addEventListener("click", (e) => {
     const b = e.target.closest && e.target.closest("button[data-audio]");
@@ -2356,18 +2357,79 @@
     document.getElementById("weak").onclick = () => { const q = buildReview(8, true); startRun({ mode: "practice", queue: q.length ? q : buildReview(8) }); };
   }
 
-  let wordFilter = "all", wordQuery = "";
+  // How well an item matches what was typed: 0 exact, 1 starts with, 2 contains, -1 not at all. Dots and tones are optional.
+  function wordRank(query) {
+    const k = looseKey(query), e = query.trim().normalize("NFC").toLowerCase();
+    return (it) => {
+      const ig = looseKey(it.ig), en = it.en.toLowerCase(), parts = en.split(/[\/;,()]/).map((s) => s.trim());
+      if ((k && ig === k) || en === e || parts.includes(e)) return 0;
+      if ((k && ig.startsWith(k)) || parts.some((s) => s.startsWith(e))) return 1;
+      return (k && ig.includes(k)) || en.includes(e) ? 2 : -1;
+    };
+  }
+  // Up to 3 story lines or sentences (3 words or more) that use the word as whole words (dots count, tones do not). Confirmed and short first.
+  function examplesFor(ig, pool) {
+    const word = toksOf(ig), seen = new Set([word.join(" ")]);
+    if (!word.length) return [];
+    return pool.filter((x) => {
+      const t = toksOf(x.ig), k = t.join(" ");
+      if (seen.has(k) || (!x.story && t.length < 3) || !` ${k} `.includes(` ${word.join(" ")} `)) return false;
+      seen.add(k);
+      return true;
+    }).sort((a, b) => !!a.unsure - !!b.unsure || toksOf(a.ig).length - toksOf(b.ig).length).slice(0, 3);
+  }
+  function examplePool() {
+    const story = Object.entries(DLG()).flatMap(([unitId]) => dialoguesFor(unitId).flatMap((d) => d.lines.map((l) => {
+      const item = itemForIg(l.ig, unitId);
+      return { ig: l.ig, en: l.en, story: d.title, unsure: item ? item.unsure : d.flag };
+    })));
+    return story.concat(ALL_ITEMS());
+  }
+  function reviewText(key) {
+    const w = S.words[key];
+    if (!w) return "Not learned yet.";
+    if (w.seen === 0) return "Seen on a card, not practised yet.";
+    const days = w.due ? Math.round((Date.parse(w.due) - Date.parse(today())) / 864e5) : 0;
+    return `Strength ${w.s} of 5. ${days <= 0 ? "Due for review today." : days === 1 ? "Next review tomorrow." : `Next review in ${days} days.`}`;
+  }
+  // Word detail: the same sheet slot as a path node, so Back, Escape, Tab trapping and focus return already work.
+  function openWord(key, trigger) {
+    closeSheet(true);
+    const { item: it, lesson: les } = itemIndex[key];
+    const ex = les.type === "letters" ? [] : examplesFor(it.ig, examplePool()); // a single letter is not a word in a sentence
+    const el = document.createElement("div");
+    el.className = "mi-pop";
+    el.innerHTML = `<div class="mi-pop-scrim" data-close></div><div class="mi-pop-card" role="dialog" aria-modal="true" aria-labelledby="pop-t">
+      <div class="grip"></div>
+      <button class="mi-close mi-pop-x" data-close aria-label="Close">${ICON.close}</button>
+      ${picHtml(it, "mi-pic--sm")}<h2 class="text-title mi-ig" id="pop-t">${esc(it.ig)}</h2>
+      <div class="mi-meaning-row"><p class="text-gloss">${esc(it.en)}</p>${speakerBtn(it, false)}</div>
+      ${it.note ? `<p class="text-caption">${esc(it.note)}</p>` : ""}
+      ${it.unsure ? `<p class="text-caption">${flagHtml(true)} Still being checked with a native speaker.</p>` : ""}
+      <p class="text-caption mi-muted">${esc(reviewText(key))}</p>
+      ${ex.length ? `<h3 class="text-label mi-muted">Examples</h3>${ex.map((x) => `<div class="mi-pat-ex mi-meaning-row mi-mt-2"><p><span class="mi-ig text-option">${esc(x.ig)}</span>${x.unsure ? " " + flagHtml(false) : ""}<br><span class="text-caption mi-muted">${esc(x.en)}${x.story ? ` · Story: ${esc(x.story)}` : ""}</span></p>${audioFor(x) ? speakerBtn(x, false) : ""}</div>`).join("")}` : ""}</div>`;
+    document.body.appendChild(el);
+    sheetEl = el; sheetTrigger = trigger;
+    el.querySelectorAll("[data-close]").forEach((b) => b.onclick = () => closeSheet());
+    el.querySelector(".mi-pop-x").focus();
+  }
+
+  const WORD_PAGE = 60;
+  let wordFilter = "all", wordQuery = "", wordShown = WORD_PAGE;
   function viewWords() {
     const learnedSet = new Set(learnedItems().map((x) => x.it._key));
     const rows = [];
     C.sections.filter((sec) => !sec.reference).forEach((sec) => sec.lessons.forEach((les) => les.items.forEach((it) => rows.push({ it, sec, les }))));
-    const filtered = rows.filter(({ it, les }) => {
-      if (wordFilter === "learned" && !learnedSet.has(it._key)) return false;
-      if (wordFilter === "weak" && !(learnedSet.has(it._key) && (S.words[it._key]?.s ?? 0) <= 2)) return false;
-      if (wordFilter === "unsure" && !it.unsure) return false;
-      if (wordQuery) { const q = looseKey(wordQuery); return looseKey(it.ig).includes(q) || it.en.toLowerCase().includes(wordQuery.toLowerCase()); }
-      return true;
-    });
+    const matches = () => {
+      const list = rows.filter(({ it }) => {
+        if (wordFilter === "learned") return learnedSet.has(it._key);
+        if (wordFilter === "weak") return learnedSet.has(it._key) && (S.words[it._key]?.s ?? 0) <= 2;
+        return wordFilter !== "unsure" || !!it.unsure;
+      });
+      if (!wordQuery.trim()) return list;
+      const rank = wordRank(wordQuery);
+      return list.map((row) => ({ row, r: rank(row.it) })).filter((x) => x.r >= 0).sort((a, b) => a.r - b.r).map((x) => x.row);
+    };
     const nLearned = rows.filter(({ it }) => learnedSet.has(it._key)).length;
     const nWeak = rows.filter(({ it, les }) => learnedSet.has(it._key) && (S.words[it._key]?.s ?? 0) <= 2).length;
     const nUnsure = rows.filter(({ it }) => it.unsure).length;
@@ -2381,12 +2443,35 @@
       <div class="mi-words-tools">
         <div class="mi-search-wrap">${ICON.search}<input class="mi-search mi-ig text-body" type="search" id="q" placeholder="Search Igbo or English…" aria-label="Search words" value="${esc(wordQuery)}" autocomplete="off" spellcheck="false"></div>
         <div class="mi-chips" role="group" aria-label="Filter words">${chip("all", "All")}${chip("learned", "Learned")}${chip("weak", "Weak")}${chip("unsure", "⚑ Being checked")}</div>
-        <p class="text-caption mi-muted">${filtered.length} items · green speaker plays a native speaker here, grey opens Nkọwa okwu</p>
+        <p class="text-caption mi-muted" id="word-count" role="status"></p>
       </div>
-      <div class="mi-card mi-card--rows">${filtered.map(({ it, sec }) => wordRow(it, `${it.en} · ${sec.title}`, S.words[it._key]?.s ?? 0)).join("") || '<p class="text-body mi-muted">Nothing here yet.</p>'}</div>`;
-    const q = document.getElementById("q");
-    q.oninput = () => { wordQuery = q.value; const pos = q.selectionStart; viewWords(); const n = document.getElementById("q"); n.focus(); n.setSelectionRange(pos, pos); };
-    app.querySelectorAll(".mi-chip").forEach((b) => b.onclick = () => { wordFilter = b.dataset.f; viewWords(); const n = app.querySelector(`.mi-chip[data-f="${wordFilter}"]`); if (n) n.focus(); });
+      <div class="mi-card mi-card--rows" id="word-list"></div>`;
+    const q = document.getElementById("q"), box = document.getElementById("word-list");
+    const rowHtml = ({ it, sec }) => wordRow(it, `${it.en} · ${sec.title}`, S.words[it._key]?.s ?? 0, true);
+    // Only the list and count are redrawn, so the search box keeps its focus and cursor.
+    const draw = () => {
+      const found = matches(), more = found.length - wordShown;
+      document.getElementById("word-count").textContent = `${found.length} items · green speaker plays a native speaker here, grey opens Nkọwa okwu`;
+      const none = wordQuery.trim() ? `No word matches “${wordQuery.trim()}”${wordFilter === "all" ? "" : " in this filter"}.` : "Nothing here yet.";
+      box.innerHTML = found.slice(0, wordShown).map(rowHtml).join("") + (more > 0 ? `<button type="button" class="mi-btn mi-btn--secondary mi-btn--block text-button mi-mt-2" id="word-more">Show more (${more} left)</button>` : "") || `<p class="text-body mi-muted">${esc(none)}</p>`;
+    };
+    draw();
+    q.oninput = () => { wordQuery = q.value; wordShown = WORD_PAGE; draw(); };
+    box.onclick = (e) => {
+      const word = e.target.closest("[data-word]");
+      if (word) {
+        remember();
+        history.pushState({ ...history.state, sheet: "word:" + word.dataset.word }, "");
+        openWord(word.dataset.word, word);
+      } else if (e.target.closest("#word-more")) {
+        const first = wordShown;
+        wordShown += WORD_PAGE; draw();
+        box.querySelectorAll("[data-word]")[first]?.focus();
+      }
+    };
+    app.querySelectorAll(".mi-chip").forEach((b) => b.onclick = () => { wordFilter = b.dataset.f; wordShown = WORD_PAGE; viewWords(); const n = app.querySelector(`.mi-chip[data-f="${wordFilter}"]`); if (n) n.focus(); });
+    const open = String(history.state?.sheet || ""); // Forward or reload onto an open word
+    if (open.startsWith("word:") && itemIndex[open.slice(5)]) openWord(open.slice(5), [...box.querySelectorAll("[data-word]")].find((b) => b.dataset.word === open.slice(5)) || q);
   }
 
   function viewMore() {
@@ -2677,6 +2762,6 @@
     if (!document.hidden && syncFromStorage()) onExternalSync();
   });
   window.addEventListener("pagehide", interruptListen);
-  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { tapHtml, meaningHtml, learnedItems, listenPool, planListen, startListen, listenAct, leaveRun, playClip, stopAudio, units, nextSkill, okState, typedGrade, grade, save, liveStreak, markActive, finishRun, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, buildReview, buildLesson, altType, submit, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx, dlgTf, plain, enOverlap, numVal, picOpts, picClash, PIC_CLASH });
+  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { tapHtml, meaningHtml, learnedItems, listenPool, planListen, startListen, listenAct, leaveRun, playClip, stopAudio, units, nextSkill, okState, typedGrade, grade, save, liveStreak, markActive, finishRun, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, buildReview, buildLesson, altType, submit, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx, dlgTf, plain, enOverlap, numVal, picOpts, picClash, PIC_CLASH, wordRank, examplesFor });
   renderRoute();
 })();

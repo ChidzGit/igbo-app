@@ -315,6 +315,17 @@ test("grading: alternatives and same-English items are accepted, wrong answers a
   assert.strictEqual(dbg.typedGrade(pair[0], other.ig), null);
 });
 
+test("words search ranks exact, then starts with, then contains; examples use whole words only", () => {
+  const rank = dbg.wordRank("ulo");
+  assert.deepStrictEqual(["ụlọ", "ụlọ ahịa", "n'ụlọ", "mmiri"].map((ig) => rank({ ig, en: "x" })), [0, 1, 2, -1]);
+  assert.deepStrictEqual(["a house", "house / home", "houses", "warehouse"].map((en) => dbg.wordRank("House ")({ ig: "x", en })), [2, 0, 1, 2]);
+  assert.strictEqual(dbg.wordRank("?")({ ig: "ụlọ", en: "house" }), -1);
+  const pool = ["Ụlọ", "Ụlọ akwụkwọ dị ebe a", "Gaa n'ụlọ", "Nke a bụ ụlọ.", "O nwere ụlọụka", "Ulo m", "Ụlọ m", "Ụlọ gị dị mma", "Ụlọ m!"].map((ig) => ({ ig }));
+  assert.deepStrictEqual(dbg.examplesFor("ụlọ", pool).map((x) => x.ig), ["Nke a bụ ụlọ.", "Ụlọ gị dị mma", "Ụlọ akwụkwọ dị ebe a"]);
+  assert.deepStrictEqual(dbg.examplesFor("ụlọ", [{ ig: "Ụlọ m", story: "s" }, { ig: "Ụlọ gị" }]).map((x) => x.ig), ["Ụlọ m"]); // a short story line counts, a short phrase does not
+  assert.deepStrictEqual(dbg.examplesFor("lọ", pool), []);
+});
+
 test("word strength rises once per day, falls on a wrong answer", () => {
   const k = items[0].ig;
   [1, 2, 3, 4].forEach(() => dbg.grade(k, true));
