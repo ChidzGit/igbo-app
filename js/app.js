@@ -1471,7 +1471,7 @@
   // practice: record and compare only, nothing is scored (a story line you play).
   function bindSpeak(ex, family, practice) {
     const mic = document.getElementById("mic"), status = document.getElementById("mic-status"), out = document.getElementById("speak-result");
-    const recall = !!R.state.recall, showMe = document.getElementById("show-me"), alongBtn = document.getElementById("along");
+    const recall = !!R?.state.recall, showMe = document.getElementById("show-me"), alongBtn = document.getElementById("along");
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     let rec = null, recog = null, chunks = [], heard = [], recording = false, starting = false, disposed = false;
     let stream = null, autoFailed = !!family || recall || !SR || !S.speakAuto, maxTimer = null, endTimer = null, recSession = 0;

@@ -798,6 +798,59 @@ test("review rounds: due words only, one type per round, no letters, no needless
   const small = keys(few.dbg.buildReview(10)); assert.strictEqual(small.length, 6); small.forEach((w, i) => assert.notStrictEqual(w, small[i - 1]));
 });
 
+// Opens one speaking question on a stage; strength is a number, or a map of ig -> strength.
+function speaking(ig, strength, run) {
+  const el = () => ({ focus() {}, remove() {}, parentElement: { remove() {} }, isConnected: true, classList: { add() {}, remove() {} }, setAttribute() {}, innerHTML: "", textContent: "" });
+  const ids = Object.fromEntries(["mic", "mic-status", "speak-result", "show-me", "skip-speak", "along", "along-status", "sg-yes", "sg-no", "foot", "cont"].map((k) => [k, el()])); ids.next = null; // no Continue button on these
+  const words = Object.fromEntries(Object.entries(typeof strength === "number" ? { [ig]: strength } : strength).map(([k, s]) => [k, { s, seen: 4, wrong: 0, due: "2026-12-01" }]));
+  const t = stage({ [KEY]: JSON.stringify({ xp: 0, completed: {}, words, autoAudio: true }) }, { ids, now: "2026-12-21T10:00:00" });
+  const it = t.dbg.items().find((i) => i.ig === ig), ex = () => ({ type: "speak", item: it, lesson: it._ctx.les });
+  t.dbg.startRun(Object.assign({ mode: "practice", queue: [ex(), { type: "card", text: "" }] }, run));
+  return Object.assign(t, { ids, it, html: () => t.page.app.innerHTML });
+}
+
+test("speaking: words at strength 3 or more are asked from English alone, weaker ones as before", () => {
+  const voiced = items.filter((i) => i._ctx.les.type !== "letters" && base.W.AUDIO[i.ig]), ig = "nne";
+  for (let s = 0; s <= 5; s++) assert.strictEqual(speaking(ig, s).html().includes("Say this in Igbo"), s >= 3, "strength " + s);
+  assert.ok(!speaking(ig, 5, { mode: "lesson", level: "meet", lessonId: items.find((i) => i.ig === ig)._ctx.les.id }).html().includes("Say this in Igbo"), "not in a first level");
+  assert.ok(speaking(ig, 3, { mode: "lesson", level: "recap", lessonId: items.find((i) => i.ig === ig)._ctx.les.id }).html().includes("Say this in Igbo"));
+  let asked = 0;
+  voiced.filter((_, k) => k % 25 === 0).forEach((i) => {
+    const t = speaking(i.ig, 4), h = t.html(); if (!h.includes("Say this in Igbo")) return; asked++;
+    assert.ok(!h.includes("data-audio") && !h.includes("data-tap") && !(" " + dbg.plain(h.replace(/<[^>]*>/g, " ").replace(/[^\p{L}\p{M}]+/gu, " ")) + " ").includes(" " + dbg.plain(i.ig) + " "), "the answer is on the page: " + i.ig);
+    t.run(3000); assert.strictEqual(t.log.length, 0, "no clip before the answer is shown");
+    t.ids["show-me"].onclick(); const out = t.ids["speak-result"].innerHTML; assert.ok(out.includes("data-audio") && out.includes("I said it") && out.includes("Not yet"));
+  });
+  assert.ok(asked > 10, "asked " + asked);
+  let t = speaking(ig, 3); t.ids["show-me"].onclick(); t.ids["sg-no"].onclick(); assert.strictEqual(t.dbg.R.wrong, 1); assert.strictEqual(JSON.parse(t.ls[KEY]).words[ig].s, 1); assert.ok(t.dbg.R.queue.length > 2, "asked again later");
+  t = speaking(ig, 3); t.ids["show-me"].onclick(); t.ids["sg-yes"].onclick(); assert.strictEqual(t.dbg.R.correct, 1); assert.strictEqual(JSON.parse(t.ls[KEY]).words[ig].s, 4);
+});
+
+test("speaking from memory: a hint only when another learned word has the same English, and it tells them apart", () => {
+  assert.ok(!speaking("nne", 3).html().includes("Hint:"));
+  let pairs = 0;
+  const words = items.filter((i) => i._ctx.les.type !== "letters" && i._ctx.les.lessonMode !== "read");
+  for (const a of words) {
+    if (pairs === 12) break;
+    const b = words.find((p) => p !== a && p.en === a.en && !p.ig.toLowerCase().startsWith(a.ig.toLowerCase())); if (!b) continue;
+    const hint = speaking(a.ig, { [a.ig]: 4, [b.ig]: 4 }).dbg.recallHint(a), start = (hint.match(/“(.+)”/) || [])[1]; pairs++;
+    assert.ok(hint.startsWith("Hint: "), a.ig); if (start) assert.ok(a.ig.toLowerCase().normalize("NFC").startsWith(start) && start !== a.ig.toLowerCase(), hint);
+    if (start && a.ig.length > start.length + 1) assert.ok(!b.ig.toLowerCase().normalize("NFC").startsWith(start), a.ig + " / " + b.ig + ": " + hint);
+  }
+  assert.ok(pairs > 3, "pairs " + pairs);
+});
+
+test("say it along: three plays with a gap the length of the clip; nothing runs after leaving, answering or another clip", () => {
+  const start = () => { const t = speaking("nne", 1); t.run(5000); t.log.length = 0; t.player.duration = 1; t.ids.along.onclick(); return t; };
+  let t = start(); const t0 = t.log[0].at; t.run(20000);
+  assert.deepStrictEqual(t.log.map((l) => l.at - t0), [0, 2000, 4000]); assert.strictEqual(t.timers.size, 0); assert.strictEqual(t.ids.along.textContent, "Say it along");
+  const stops = { again: (t) => t.ids.along.onclick(), leave: (t) => { t.W.confirm = () => true; t.dbg.leaveRun(); }, skip: (t) => t.ids["skip-speak"].onclick(), answer: (t) => t.dbg.submit(true, "nne"), clip: (t) => t.dbg.playClip("x.mp3"), stop: (t) => t.dbg.stopAudio() };
+  Object.entries(stops).forEach(([name, stop]) => [500, 1500].forEach((ms) => { // while the clip plays, and in the gap
+    t = start(); t.run(ms); stop(t); const plays = t.log.length; t.run(20000);
+    assert.strictEqual(t.log.length, plays, name + " at " + ms); assert.strictEqual(t.timers.size, 0, name); assert.strictEqual(t.ids.along.textContent, "Say it along"); assert.ok(t.player.paused);
+  }));
+});
+
 test("data/sentences.js: valid shape, 3-8 words, no ig repeated in the curriculum or in itself", () => {
   const S = base.W.SENTENCES, ids = new Set(lessons.map((l) => l.id)), seen = new Set(lessons.flatMap((l) => l.items.map((i) => i.ig))); // curriculum only: `items` also holds the SENTENCES entries
   assert.ok(S && typeof S === "object");
