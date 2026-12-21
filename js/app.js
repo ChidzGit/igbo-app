@@ -630,13 +630,29 @@
     distractScores[field].set(item, out);
     return out;
   }
+  // English meanings too alike to sit side by side: the same, or one inside the other, ignoring contractions, brackets and yes/no.
+  const gist = memo((en) => " " + en.toLowerCase().replace(/’/g, "'").replace(/\([^)]*\)/g, " ").replace(/^\s*(yes|no)\s*[,.!;:]/, "")
+    .replace(/\bcan't\b/g, "can not").replace(/\bwon't\b/g, "will not").replace(/n't\b/g, " not").replace(/'m\b/g, " am").replace(/'re\b/g, " are").replace(/\b(it|he|she|that|what|there)'s\b/g, "$1 is")
+    .replace(/[^\p{L}\p{N}\s]/gu, "").replace(/\s+/g, " ").trim() + " ");
+  const nearEn = (a, b) => { const x = gist(a), y = gist(b); return x.trim() !== "" && y.trim() !== "" && (x.includes(y) || y.includes(x)); };
   function distract(item, field, n, avoid) { // avoid: keys never offered
     const base = scoreDistractors(item, field), scored = [];
     ALL_ITEMS().forEach((p, i) => { if (!Number.isNaN(base[i]) && !avoid?.has(p._key)) scored.push({ p, s: base[i] + Math.random() * 0.8 }); });
     const met = metInMeet((p) => [p._key]), isMet = (p) => met.has(p._key);
     scored.sort((a, b) => isMet(b.p) - isMet(a.p) || b.s - a.s);
     const top = [], seen = new Set([shown(item[field])]);
-    for (const { p } of scored) { const k = shown(p[field]); if (seen.has(k)) continue; seen.add(k); top.push(p); if (top.length >= Math.max(6, n)) break; }
+    const near = field === "en" && kindOf(item) !== "letter" ? (p) => [item, ...top].some((q) => nearEn(p.en, q.en)) : () => false;
+    for (const met of [true, false]) { // near-alike meanings only fill a gap, and a shown one still comes before an unseen one
+      const alike = [];
+      for (const { p } of scored) {
+        if (top.length >= Math.max(6, n)) break;
+        const k = shown(p[field]);
+        if (isMet(p) !== met || seen.has(k)) continue;
+        if (near(p)) { alike.push(p); continue; }
+        seen.add(k); top.push(p);
+      }
+      for (const p of alike) { const k = shown(p[field]); if (top.length >= n) break; if (!seen.has(k)) { seen.add(k); top.push(p); } }
+    }
     return pickMet(top, n, isMet);
   }
   // Listening decoys: taught items that sound clearly different (never a near-copy of the answer or a second right answer).
@@ -681,7 +697,7 @@
     for (const { t } of scored) { const k = plain(t); if (seen.has(k)) continue; seen.add(k); top.push(t); if (top.length >= 6) break; }
     return pickMet(top, n, isMet);
   }
-  if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) window.__mmutaDebug = { distract, bankDecoys, items: ALL_ITEMS, get R() { return R; }, get S() { return S; }, buildLevel: (id, k) => { const x = findLesson(id); return buildLevel(x.sec, x.les, k); }, findLesson, startLevel: (id, k) => startLevel(findLesson(id), k), listenDecoys };
+  if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) window.__mmutaDebug = { distract, nearEn, bankDecoys, items: ALL_ITEMS, get R() { return R; }, get S() { return S; }, buildLevel: (id, k) => { const x = findLesson(id); return buildLevel(x.sec, x.les, k); }, findLesson, startLevel: (id, k) => startLevel(findLesson(id), k), listenDecoys };
   function mk(type, item, sec, les) { return { type, item, lesson: les, letters: les.type === "letters" }; }
   const CAP = 15; // exercises in a fresh lesson, before re-queued mistakes
   const letterWord = (it) => { const w = String(it.ex || "").split(/\s+[—–-]\s+/)[0].trim(); return plain(w).startsWith(plain(it.ig)) ? w : ""; }; // only real example words that start with the letter

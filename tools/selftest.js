@@ -1103,6 +1103,15 @@ test("multiple choice never offers a second right answer (tone twin, overlapping
   assert.strictEqual(dbg.numVal({ en: "500" }), 500); assert.strictEqual(dbg.numVal({ en: "Five hundred naira" }), 500); assert.strictEqual(dbg.numVal({ en: "Hello" }), null);
 }, "choices");
 
+test("English choices are not near-copies of each other or of the answer", () => {
+  assert.ok(dbg.nearEn("I'm fine, thank you", "Yes, I am fine") && dbg.nearEn("I am fine", "Yes, I am fine") && dbg.nearEn("It's fine (okay)", "It is fine"));
+  assert.ok(!dbg.nearEn("I am fine", "It is fine") && !dbg.nearEn("he", "the house") && !dbg.nearEn("No problem", "A problem shared"));
+  items.filter((i) => i._ctx.les.type !== "letters").slice(0, 300).forEach((it) => {
+    const set = [it, ...dbg.distract(it, "en", 3)];
+    set.forEach((a, i) => set.slice(i + 1).forEach((b) => assert.ok(!dbg.nearEn(a.en, b.en), "near-copies offered: " + a.en + " / " + b.en)));
+  });
+}, "choices");
+
 test("listening: wrong options are taught items that differ clearly from the answer", () => {
   let n = 0;
   items.filter((i) => dbg.okListenMc(i)).slice(0, 300).forEach((it) => {
