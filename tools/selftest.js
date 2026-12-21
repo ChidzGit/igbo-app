@@ -252,7 +252,7 @@ test("normal and old-format profiles load and save with nothing lost", () => {
   };
   const r1 = load({ [KEY]: JSON.stringify(normal) });
   assert.strictEqual(r1.dbg.save(), true);
-  assert.deepStrictEqual(JSON.parse(r1.ls[KEY]), normal);
+  assert.deepStrictEqual(JSON.parse(r1.ls[KEY]), { ...normal, marks: { lesson: "", streak7: "" } }); // milestones already reached are added, undated
   const old = {
     xp: 85, streak: 2, lastActive: "2026-11-10", goal: 20,
     completed: { [A.id]: { times: 1, best: 80, date: "2026-11-01" }, "retired-id": { times: 1, best: 70, date: "2026-10-01" } },
@@ -1098,6 +1098,33 @@ test("word rush: score, combo and time cap; one right option; word records only 
   const ok = { xp: 0, completed: {}, words: {} };
   assert.ok(d.okState({ ...ok, rush: { best: 90 } })); assert.ok(d.okState(json(d.S)));
   [null, 5, [], { best: "9" }, { best: -1 }, { calm: NaN }, { xp: "<b>" }, { day: 5 }].forEach((rush) => assert.ok(!d.okState({ ...ok, rush }), JSON.stringify(rush)));
+});
+
+test("journey: old saves fill in quietly, a day is kept once reached, each new milestone shows once, none is impossible", () => {
+  const now = "2026-12-21T10:00:00", day = "2026-12-21", A = lessons[0], items50 = [...new Set(lessons.flatMap((l) => l.items))].slice(0, 50), w = (s) => ({ s, seen: 5, wrong: 0, last: "2026-12-20", due: "2026-12-30" });
+  const base = { xp: 0, completed: {}, words: {} }, start = (d) => load({ [KEY]: JSON.stringify({ ...base, ...d }) }, null, { now });
+  // an old save: reached ones get no invented day and no message
+  const old = start({ streak: 2, completed: { [A.id]: { times: 1, best: 90, date: "2026-12-01" } }, xpByDay: Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map((k) => ["2026-11-0" + k, 10])) });
+  assert.deepStrictEqual(json(old.dbg.S.marks), { lesson: "", streak7: "" }); assert.strictEqual(old.dbg.newMarks(), "");
+  assert.strictEqual(old.dbg.save(), true); assert.ok(old.dbg.okState(JSON.parse(old.ls[KEY])));
+  // the 50th word counts at strength 3, is dated and shown once, and stays when words fade
+  const words = Object.fromEntries(items50.map((it) => [it.ig, w(3)])), last = items50[49].ig;
+  const t = start({ words: { ...words, [last]: w(2) } }), d = t.dbg;
+  assert.strictEqual(d.knownWords(), 49); assert.ok(!("words50" in d.S.marks));
+  d.save(() => { d.S.words[last].s = 3; }); assert.strictEqual(d.knownWords(), 50); assert.strictEqual(d.S.marks.words50, day);
+  assert.ok(d.newMarks().includes("50 words")); assert.strictEqual(d.newMarks(), "");
+  d.save(() => { Object.values(d.S.words).forEach((x) => { x.s = 0; }); }); assert.strictEqual(d.knownWords(), 0);
+  assert.strictEqual(JSON.parse(t.ls[KEY]).marks.words50, day); assert.strictEqual(d.newMarks(), "");
+  // a finished course with everything played reaches all of them, and the top level
+  const W = {}; vm.runInNewContext(read("data/dialogues.js"), { window: W });
+  const all = start({ completed: Object.fromEntries(lessons.map((l) => [l.id, { times: 1, best: 90 }])), words: Object.fromEntries(lessons.flatMap((l) => l.items).map((it) => [it.ig, w(3)])),
+    nodes: { ["ur:" + C.sections[1].id]: { n: 1, best: 80, passed: true }, ...Object.fromEntries(Object.values(W.DIALOGUES).flat().map((x) => [x.id, { n: 2, best: 90, part: true }])) },
+    streak: 30, daily: { [day]: { score: 10, total: 10 } }, family: { x: { v: "yes" } }, rush: { combo: 12 } }).dbg;
+  assert.deepStrictEqual(Object.keys(all.S.marks).sort(), json(all.MARKS.map((m) => m.id)).sort());
+  assert.ok(all.knownWords() >= all.LEVELS[all.LEVELS.length - 1].at); assert.deepStrictEqual(json(all.LEVELS.map((l) => l.at)), [0, 10, 25, 50, 100, 250, 500, 1000]);
+  assert.ok(d.okState({ ...base, marks: { lesson: "", story: day } }));
+  [null, [], "x", { a: 5 }, { a: "<b>" }, { a: "2026-1-1" }].forEach((marks) => assert.ok(!d.okState({ ...base, marks }), JSON.stringify(marks)));
+  assert.ok(!d.okState({ ...base, rush: { combo: "12" } }));
 });
 
 test("tap a word: the longest phrase with a meaning wins, in every item, story line and helper example", () => {
