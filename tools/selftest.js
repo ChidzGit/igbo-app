@@ -179,6 +179,38 @@ test("import / load validation rejects bad data", () => {
   assert.strictEqual(r.ls[CORRUPT], '{"xp":5}'); assert.strictEqual(r.ls[BACKUP], undefined); assert.strictEqual(r.dbg.S.xp, 0);
 });
 
+test("family check: stored answers are validated, order follows the learner, shared text and file names are safe", () => {
+  const base = { xp: 5, completed: {}, words: {} }, q = lessons.flatMap((l) => l.items);
+  const good = { ...base, family: { [q[0].ig]: { v: "diff", alt: "x".repeat(200), date: "2026-12-21" }, [q[1].ig]: { v: "yes" } }, familyAt: { unsure: q[0].ig } };
+  assert.ok(dbg.okState(good));
+  assert.ok(!("family" in dbg.S) && !("familyAt" in dbg.S), "a profile without answers gains no field");
+  const r = load({ [KEY]: JSON.stringify(good) });
+  assert.strictEqual(r.dbg.save(), true);
+  assert.deepStrictEqual(JSON.parse(r.ls[KEY]).family, good.family); assert.deepStrictEqual(JSON.parse(r.ls[KEY]).familyAt, good.familyAt);
+  [[], "x", { a: null }, { a: "yes" }, { a: { v: "maybe" } }, { a: { v: "diff", alt: 5 } }, { a: { v: "diff", alt: "x".repeat(201) } }, { a: { v: "yes", date: "<b>" } }, { ["k".repeat(201)]: { v: "yes" } }]
+    .forEach((family) => assert.ok(!dbg.okState({ ...base, family }), "should reject family " + JSON.stringify(family)));
+  assert.ok(!dbg.okState({ ...base, familyAt: { unsure: 5 } }));
+
+  const secOf = (it) => C.sections.findIndex((s) => s.lessons.some((l) => l.items.includes(it))), list = dbg.famList("unsure");
+  assert.strictEqual(list.length, C.sections.flatMap((s) => s.lessons.flatMap((l) => l.items)).filter((it) => it.unsure).length);
+  assert.ok(dbg.famList("audio").every((it) => !r.W.AUDIO[it.ig]) && dbg.famList("audio").length);
+  // A learner who has done one late unit: its unsure words come before those of units not started.
+  const late = C.sections[secOf(list[list.length - 1])], done = Object.fromEntries(late.lessons.map((l) => [l.id, { times: 1, best: 90, date: "2026-12-01" }]));
+  const mine = load({ [KEY]: JSON.stringify({ ...base, completed: done }) }), order = mine.dbg.famList("unsure").map((it) => it.ig);
+  const rank = (it) => order.indexOf(it.ig), lateIgs = list.filter((it) => late.lessons.some((l) => l.items.includes(it)));
+  const now = mine.dbg.nextSkill().sec.id, other = list.filter((it) => !lateIgs.includes(it) && C.sections[secOf(it)].id !== now);
+  assert.ok(Math.max(...lateIgs.map(rank)) < Math.min(...other.map(rank)), "started units first");
+  assert.deepStrictEqual([...order].sort(), [...list.map((it) => it.ig)].sort());
+
+  const text = dbg.famText({ [q[0].ig]: { v: "diff", alt: "a|b\n| c <i> \\ `d`" }, [q[1].ig]: { v: "diff" }, [q[2].ig]: { v: "unsure" }, "gone|word": { v: "yes" } }, new Set([q[1].ig]));
+  const rows = text.split("\n");
+  assert.strictEqual(rows.length, 6);
+  rows.forEach((l) => assert.strictEqual(l.replace(/\\./g, "").split("|").length, 6, "four cells: " + l));
+  assert.ok(rows[2].includes("| We say it differently | a\\|b \\| c \\<i\\> \\\\ \\`d\\` |")); assert.ok(rows[3].endsWith("| (recorded) |")); assert.ok(rows[4].includes("| Not sure |"));
+  q.forEach((it, n) => assert.match(dbg.famFile(n + 1, it.ig, "audio/webm;codecs=opus"), /^\d{3,}[a-z-]*\.webm$/));
+  assert.match(dbg.famFile(1, "../../x", "audio/mp4"), /^001-x\.m4a$/);
+});
+
 test("normal and old-format profiles load and save with nothing lost", () => {
   const [A, B] = lessons, a1 = A.items[0].ig, b1 = B.items[0].ig;
   const normal = {
