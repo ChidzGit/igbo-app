@@ -2367,6 +2367,7 @@
   const path = ordered.concat(rest).map((id) => units.get(id));
   const places = window.PLACES || [];
   const placeFor = (id) => places.find((p) => p.units.includes(id));
+  const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
   const complete = (s) => s.lessons.every((l) => S.completed[l.id]);
   const doneCount = (lessons) => lessons.filter((l) => S.completed[l.id]).length;
   const icon = (id) => `<svg aria-hidden="true" class="icon"><use href="#town-${id}"/></svg>`;
@@ -2424,7 +2425,7 @@
         ${due ? `<button class="listen-row review-row" id="review">${icon("replay")}<span>Review ${due} word${due > 1 ? "s" : ""}${due > DAILY_LEN ? ` <small>${DAILY_LEN} at a time</small>` : ""}</span>${icon("right")}</button>` : ""}
         <div class="shortcuts">
           ${listenBtn(next?.sec || path[path.length - 1], "shortcut")}
-          <button class="shortcut" data-route="units">${icon("list")}<span>All units<small>${doneCount(path.flatMap((s) => s.lessons))} lessons done</small></span>${icon("right")}</button>
+          <button class="shortcut" data-route="units">${icon("list")}<span>All units<small>${plural(doneCount(path.flatMap((s) => s.lessons)), "lesson")} done</small></span>${icon("right")}</button>
         </div>
         <div class="goal-line">Daily goal <progress aria-label="Daily XP goal" max="${S.goal}" value="${xp}"></progress>${xp}/${S.goal} XP</div>`;
     }
@@ -2633,7 +2634,7 @@
   }
   function viewJourney() {
     const n3 = known(), growing = knownWords(1) - n3, at = LEVELS.filter((l) => n3 >= l.at).length - 1, lv = LEVELS[at], next = LEVELS[at + 1];
-    const words = (n) => `${n} word${n === 1 ? "" : "s"}`;
+    const words = (n) => plural(n, "word");
     const day = (d) => { const [y, m, dd] = d.split("-").map(Number); return new Date(y, m - 1, dd).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }); };
     const tiles = places.map((p) => {
       const all = placeLessons(p), done = doneCount(all), lit = done / all.length;
@@ -2950,7 +2951,7 @@
     const rushShort = RUSH.need - rushPool().length, tricky = trickyWords(), top = tricky.slice(0, TRICKY.round);
     app.innerHTML = `<h1 class="text-title">Daily test</h1>
       <div class="mi-card"><p class="text-body">Up to ${DAILY_LEN} questions picked from words you've learned. Words you get wrong come back sooner; words you know well come back less often (spaced repetition).</p>
-      <p class="text-caption mi-muted">${learnedN} words learned · ${due} due for review today</p>
+      <p class="text-caption mi-muted">${plural(learnedN, "word")} learned · ${due} due for review today</p>
       ${dailyDone ? `<p class="text-body">Today's score: <b>${dailyDone.score}/${dailyDone.total}</b>. You can retake it — your best score counts.</p>` : ""}
       <button class="mi-btn mi-btn--block text-button" id="go" ${any ? "" : "disabled"}>${dailyDone ? "Retake today's test" : "Start today's test"}</button>
       ${any ? "" : `<p class="text-caption mi-muted mi-mt-2">Complete your first lesson to unlock the daily test.</p>`}</div>
@@ -3437,7 +3438,7 @@
     const draw = () => {
       app.querySelectorAll(".mi-chip").forEach((b) => b.setAttribute("aria-pressed", b.dataset.f === active()));
       const found = matches(), more = found.length - wordShown;
-      document.getElementById("word-count").textContent = `${found.length} items · green speaker plays a native speaker here, grey opens Nkọwa okwu`;
+      document.getElementById("word-count").textContent = `${plural(found.length, "item")} · green speaker plays a native speaker here, grey opens Nkọwa okwu`;
       const none = wordQuery.trim() ? `No word matches “${wordQuery.trim()}”${active() === "all" ? "" : " in this filter"}.` : "Nothing here yet.";
       box.innerHTML = found.slice(0, wordShown).map(rowHtml).join("") + (more > 0 ? `<button type="button" class="mi-btn mi-btn--secondary mi-btn--block text-button mi-mt-2" id="word-more">Show more (${more} left)</button>` : "") || `<p class="text-body mi-muted">${esc(none)}</p>`;
     };
@@ -3627,7 +3628,7 @@
     const askReplace = (d, title, okLabel) => {
       syncFromStorage();
       confirmBox(title,
-        `You have ${S.xp} XP and ${Object.keys(S.completed).length} lessons done. The replacement has ${d.xp} XP and ${Object.keys(d.completed).length}. Your current progress is kept as a backup copy first.`, okLabel, () => {
+        `You have ${S.xp} XP and ${plural(Object.keys(S.completed).length, "lesson")} done. The replacement has ${d.xp} XP and ${Object.keys(d.completed).length}. Your current progress is kept as a backup copy first.`, okLabel, () => {
           syncFromStorage();
           let prevBackup = null; try { prevBackup = localStorage.getItem(BACKUP_KEY); } catch (e) {}
           try { localStorage.setItem(BACKUP_KEY, JSON.stringify(S)); } catch (e) { return toast("Couldn't keep a backup copy, so nothing was changed."); }
