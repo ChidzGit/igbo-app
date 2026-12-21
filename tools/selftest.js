@@ -718,6 +718,23 @@ test("a carried extra sentence waits,and stays saved, until its words are shown"
   assert.ok(t.dbg.buildLevel(les.id, "recap").some((e) => e.prev && e.item.ig === it.ig), "asked once every word is shown");
 });
 
+test("results screen: only words met are listed, tomorrow is counted from saved dates, the phrase was shown and is checked", () => {
+  const t = load({}, null, { now: "2026-12-21T12:00:00" }), { dbg } = t, S = dbg.S;
+  const L = lessons.find((l) => l.type !== "letters" && !isRead(l) && dbg.levelsFor(l).length === 3), { sec, les } = dbg.findLesson(L.id);
+  assert.strictEqual(dbg.metWords(les).length, 0); assert.strictEqual(dbg.sayPhrase(sec, les), null, "nothing shown, nothing to say");
+  assert.strictEqual(dbg.tomorrowLine(), "30 XP left for today's goal.");
+  S.completed[les.id] = { times: 1, best: 80, date: "2026-12-21" };
+  const rec = (due) => ({ s: 1, seen: 1, wrong: 0, due });
+  les.items.slice(0, 3).forEach((it, i) => { S.words[it._key] = rec(i < 2 ? "2026-12-22" : "2026-12-23"); });
+  assert.deepStrictEqual(json(dbg.metWords(les).map((it) => it.ig)), json(les.items.slice(0, 3).map((it) => it.ig)));
+  S.xpByDay["2026-12-21"] = 40;
+  assert.strictEqual(dbg.tomorrowLine(), "2 words will be ready to review tomorrow. Today's goal is met.");
+  lessons.forEach((l) => { const x = dbg.findLesson(l.id); x.les.items.forEach((it) => { S.words[it._key] = rec("2026-12-30"); });
+    const p = dbg.sayPhrase(x.sec, x.les); if (x.sec.reference) assert.strictEqual(p, null); else if (p) assert.ok(!p.unsure && S.words[p._key] && p.ig.split(/\s+/).length <= 4 && x.sec.lessons.some((o) => o.items.includes(p)), p.ig); });
+  S.words = {}; const shown = les.items.find((it) => !it.unsure && it.ig.split(/\s+/).length <= 4 && !it.ig.includes("…"));
+  S.words[shown._key] = rec("2026-12-30"); assert.strictEqual(dbg.sayPhrase(sec, les), shown);
+});
+
 // What was right earlier in the same run does not make a sentence ready for typing.
 test("a run does not ask to type a sentence first answered right within it", () => {
   const t = load({}), { dbg } = t, it = t.C.sections.flatMap((s) => s.lessons).filter((l) => l.type !== "letters" && !isRead(l)).flatMap((l) => l.items).find((x) => long3(x) && x.ig.split(/\s+/).length <= 6 && !x.ig.includes("…"));

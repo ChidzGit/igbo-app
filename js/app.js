@@ -1610,6 +1610,20 @@
     if (R.mode !== "test") save(() => grade(ex.item._key, ok, R.state.looked)); // a test saves its words only when passed
   }
 
+  /* What the results screen may say: only words met, only dates and XP that are saved. */
+  const metWords = (les) => les.items.filter((it) => S.words[it._key]);
+  function tomorrowLine() {
+    const next = addDays(today(), 1), due = learnedWords().filter(({ it }) => dueOf(it) === next).length, left = S.goal - (S.xpByDay[today()] || 0);
+    return (due ? `${due} word${due === 1 ? "" : "s"} will be ready to review tomorrow. ` : "") + (left > 0 ? `${left} XP left for today's goal.` : "Today's goal is met.");
+  }
+  // One short phrase already shown, to use on a real person: this lesson before the rest of its unit, recorded and two words or more first.
+  function sayPhrase(sec, les) {
+    if (!sec || sec.reference) return null;
+    const fits = (it) => S.words[it._key] && !it.unsure && wordCount(it.ig) <= 4 && !/…|\.\.\.|_/.test(it.ig);
+    const rank = (it) => (les.items.includes(it) ? 4 : 0) + (audioFor(it) ? 2 : 0) + (wordCount(it.ig) > 1 ? 1 : 0);
+    const found = sec.lessons.flatMap((l) => l.items).filter(fits), best = Math.max(...found.map(rank));
+    return found.length ? pick(found.filter((it) => rank(it) === best), 1)[0] : null;
+  }
   function finishRun() {
     const r = R; R = null;
     syncFromStorage();
@@ -1697,11 +1711,14 @@
     // Key-word recap: the lesson's items, or every word met in a daily/practice round.
     const seen = new Set(), words = [];
     const les = r.mode === "lesson" ? findLesson(r.lessonId) : null;
-    (les ? les.les.items : r.queue.flatMap((q) => q.item ? [q.item] : (q.items || []))).forEach((it) => { if (!seen.has(it._key)) { seen.add(it._key); words.push(it); } });
+    (les ? metWords(les.les) : r.queue.flatMap((q) => q.item ? [q.item] : (q.items || []))).forEach((it) => { if (!seen.has(it._key)) { seen.add(it._key); words.push(it); } });
     const more = r.mode === "daily" || r.mode === "practice" ? Math.min(DAILY_LEN, dueWords().length) : 0;
     const streak = liveStreak(), missed = failed ? [] : [...r.missed.values()]; // after a failed test the lessons teach these words first
     const sec = les?.sec || r.sec || units.get(r.node?.unitId);
     const context = [placeFor(sec?.id)?.name, les?.les.title || sec?.title].filter(Boolean).map(esc).join(" &nbsp; / &nbsp; ");
+    const practised = new Set(r.queue.filter((q) => q.type !== "intro").flatMap((q) => q.item ? [q.item._key] : (q.items || []).map((it) => it._key))).size;
+    const score = acc >= 60 ? `<div><strong>${acc}%</strong>Accuracy</div>` : practised ? `<div><strong>${practised}</strong>${practised === 1 ? "word" : "words"} practised</div>` : "";
+    const say = r.mode === "lesson" && r.level && les ? sayPhrase(les.sec, les.les) : null;
     document.body.classList.add("results");
     app.className = "";
     app.innerHTML = `<div class="mi-results">
@@ -1715,7 +1732,7 @@
       </div>
       <div class="wrap">
       <div class="statline">
-        <div><strong>+${xp}</strong>XP</div><div><strong>${acc}%</strong>Accuracy</div><div><strong>${time}</strong>Time</div>
+        <div><strong>+${xp}</strong>XP</div>${score}<div><strong>${time}</strong>Time</div>
       </div>
       <p class="streak">${icon("fire")}${streak}-day streak</p>${weekRow()}
       ${unlocked ? `<p class="mi-unlocked text-body"><b>Next lesson unlocked:</b> ${esc(unlocked)}</p>` : ""}
@@ -1723,6 +1740,8 @@
       ${more ? `<button class="gold" id="review-more">Review ${more} more${icon("go")}</button>` : ""}
       <button class="${nextKey || more ? "wide" : "gold"}" id="done">${nextKey ? "Back to the town" : "Continue"}</button>
       <p class="text-gloss mi-muted">${esc(cheer)}${extra ? " " + esc(extra) : ""}</p>
+      <p class="text-gloss mi-muted">${esc(tomorrowLine())}</p>
+      ${say ? `<div class="mi-card mi-card--rows"><h2 class="text-heading">Try this on someone today</h2><div class="mi-meaning-row"><p><span class="mi-ig text-word">${esc(say.ig)}</span><br><span class="text-caption mi-muted">${esc(say.en)}</span></p>${audioFor(say) ? speakerBtn(say, false) : ""}</div></div>` : ""}
       ${missed.length ? `<div class="mi-card mi-card--rows"><h2 class="text-heading">Words to review</h2>${missed.map((it) => wordRow(it, it.en)).join("")}<button class="mi-btn mi-btn--secondary mi-btn--block text-button mi-mt-3" id="practise-missed">Practise these</button></div>` : ""}
       ${words.length ? `<div class="mi-card mi-card--rows"><h2 class="text-heading">Words from this ${r.mode === "lesson" ? "lesson" : "round"}</h2>${words.map((it) => wordRow(it, it.en)).join("")}</div>` : ""}
     </div></div>`;
@@ -3381,6 +3400,6 @@
     if (!document.hidden && syncFromStorage()) onExternalSync();
   });
   window.addEventListener("pagehide", interruptListen);
-  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { tapHtml, meaningHtml, learnedItems, listenPool, planListen, startListen, listenAct, leaveRun, playClip, stopAudio, units, nextSkill, okState, typedGrade, grade, save, liveStreak, markActive, finishRun, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, buildReview, buildLesson, altType, submit, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx, dlgTf, plain, enOverlap, numVal, picOpts, picClash, PIC_CLASH, wordRank, examplesFor, learnedWords, dueWords, roundPool, buildRound, startRound, renderRoute, buildTest, startTest, PHRASEBOOK, phraseItems, famList, famText, famFile, partQueue, partRoles, partClash, itemForIg, startRush, beginRush, rushPool, rushQuestion, rushScore, answerRush, okListenType, startRun, renderStep });
+  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { tapHtml, meaningHtml, learnedItems, listenPool, planListen, startListen, listenAct, leaveRun, playClip, stopAudio, units, nextSkill, okState, typedGrade, grade, save, liveStreak, markActive, finishRun, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, buildReview, buildLesson, altType, submit, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx, dlgTf, plain, enOverlap, numVal, picOpts, picClash, PIC_CLASH, wordRank, examplesFor, learnedWords, dueWords, roundPool, buildRound, startRound, renderRoute, buildTest, startTest, PHRASEBOOK, phraseItems, famList, famText, famFile, partQueue, partRoles, partClash, itemForIg, startRush, beginRush, rushPool, rushQuestion, rushScore, answerRush, okListenType, startRun, renderStep, metWords, tomorrowLine, sayPhrase });
   renderRoute();
 })();
