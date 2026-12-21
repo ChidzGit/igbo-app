@@ -951,6 +951,25 @@ function speaking(ig, strength, run) {
   return Object.assign(t, { ids, it, html: () => t.page.app.innerHTML });
 }
 
+test("my words: the saved list is checked, survives a save by another tab, and a word never met gets its card first", () => {
+  const ok = json(load({}).dbg.S), star = (starred) => dbg.okState({ ...ok, starred });
+  assert.ok(star([]) && star(["gone"]) && star(Array(300).fill("x")));
+  [null, "x", {}, [5], [null], ["x".repeat(201)], Array(301).fill("x")].forEach((v) => assert.ok(!star(v), JSON.stringify(v)));
+  const late = lessons.filter((l) => l.type !== "letters").slice(-1)[0].items.slice(0, 2).map((it) => it.ig), unsure = lessons.filter((l) => l.type !== "letters").flatMap((l) => l.items).find((it) => it.unsure && !late.includes(it.ig)).ig;
+  const sharedLs = { [KEY]: JSON.stringify({ ...ok, starred: ["gone", "constructor"] }) }, a = load({}, null, { sharedLs }), b = load({}, null, { sharedLs });
+  a.dbg.setStar(late[0], true); b.dbg.setStar(late[1], true); b.dbg.setStar(unsure, true); a.dbg.setStar(late[0], true);
+  assert.deepStrictEqual(JSON.parse(sharedLs[KEY]).starred.sort(), ["gone", "constructor", unsure, ...late].sort(), "both tabs kept, no doubles, unknown keys not deleted");
+  assert.deepStrictEqual(json(a.dbg.starredWords().map((x) => x.it.ig)).sort(), [unsure, ...late].sort(), "unknown keys are not shown");
+  const q = a.dbg.buildRound("starred");
+  assert.strictEqual(q.length, 6); q.forEach((e, i) => { if (i % 2) assert.ok(e.type !== "intro" && e.item === q[i - 1].item); else assert.strictEqual(e.type, "intro"); });
+  assert.ok(q.find((e) => e.item.ig === unsure).item.unsure);
+  a.dbg.S.words[late[0]] = { s: 1, seen: 1, wrong: 0, due: "2026-01-01" };
+  assert.ok(a.dbg.buildRound("starred").every((e) => e.type !== "intro" || e.item.ig !== late[0]), "no card once answered");
+  a.dbg.save(); a.dbg.setStar(late[0], false); assert.ok(!JSON.parse(sharedLs[KEY]).starred.includes(late[0]));
+  const full = load({ [KEY]: JSON.stringify({ ...ok, starred: Array.from({ length: 300 }, (_, i) => "k" + i) }) });
+  full.dbg.setStar(late[0], true); assert.strictEqual(full.dbg.S.starred.length, 300); assert.ok(dbg.okState(json(full.dbg.S)));
+});
+
 test("speaking: words at strength 3 or more are asked from English alone, weaker ones as before", () => {
   const voiced = items.filter((i) => i._ctx.les.type !== "letters" && base.W.AUDIO[i.ig]), ig = "nne";
   for (let s = 0; s <= 5; s++) assert.strictEqual(speaking(ig, s).html().includes("Say this in Igbo"), s >= 3, "strength " + s);
