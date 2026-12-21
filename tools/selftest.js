@@ -58,7 +58,7 @@ function load(stored, sentences, opts) {
 function stage(stored, opts) {
   let now = 0, id = 0;
   const timers = new Map(), log = [], audio = {}, page = {};
-  const node = (key) => page[key] || (page[key] = { innerHTML: "", textContent: "", dataset: {}, style: {}, isConnected: true, setAttribute() {}, insertAdjacentHTML() {}, focus() {}, classList: { add() {}, remove() {} },
+  const node = (key) => page[key] || (page[key] = { innerHTML: "", textContent: "", dataset: {}, style: {}, isConnected: true, setAttribute() {}, insertAdjacentHTML() {}, focus() {}, classList: { add() {}, remove() {}, toggle() {} },
     querySelector: (q) => (q === "footer input" ? null : node(q)), querySelectorAll: () => [] });
   const setTimeout = (fn, ms) => { timers.set(++id, { fn, at: now + (ms || 0) }); return id; };
   const clearTimeout = (t) => { timers.delete(t); };
@@ -879,6 +879,49 @@ const plainText = (h) => h.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replac
 // What the app made tappable: one entry per word, "" for plain text.
 const tapsOf = (html) => html.replace(/<span class="mi-blank".*?<\/span>/g, "_").replace(/<button type="button" class="mi-tap" data-tap="([^"]*)"[^>]*>([^<]*)<\/button>/g, (_, k) => "\u0001" + k.replace(/ /g, "\u0002")).replace(/<[^>]*>/g, "").trim().split(/\s+/).map((w) => (w[0] === "\u0001" ? plainText(w.slice(1)).split("\u0002").map(key3).join(" ") : ""));
 const texts = () => { const w = {}; vm.runInNewContext(read("data/dialogues.js"), { window: w }); return Object.values(w.DIALOGUES).flat().flatMap((d) => d.lines.map((l) => ({ ig: l.ig }))); };
+
+test("word rush: score, combo and time cap; one right option; word records only ever become due; XP capped a day", () => {
+  const known = lessons.slice(0, 8), t0 = "2026-12-15T10:00:00", day = "2026-12-15", words = {};
+  known.flatMap((l) => l.items).forEach((i) => { words[i.ig] = { s: 4, seen: 5, wrong: 1, last: "2026-12-14", due: "2026-12-21" }; });
+  const saved = { xp: 50, streak: 2, lastActive: "2026-12-14", completed: Object.fromEntries(known.map((l) => [l.id, { times: 1, best: 90, date: "2026-12-14" }])), words };
+  const t = stage({ [KEY]: JSON.stringify(saved) }, { now: t0 }), d = t.dbg, pool = d.rushPool(), before = json(d.S.words);
+  assert.ok(pool.length >= 8); assert.strictEqual(load({}).dbg.rushPool().length, 0);
+  // scoring: x2 from the 4th in a row, x3 from the 8th, x4 from the 12th; a miss drops the combo; at most 30 seconds are added
+  const r = { combo: 0, longest: 0, score: 0, right: 0, left: 60, added: 0 }, pts = [];
+  for (let k = 0; k < 40; k++) { d.rushScore(r, true); pts.push(r.points); }
+  assert.deepStrictEqual(pts.slice(0, 13), [10, 10, 10, 20, 20, 20, 20, 30, 30, 30, 30, 40, 40]); assert.strictEqual(r.left, 90);
+  d.rushScore(r, false); assert.deepStrictEqual([r.combo, r.longest, r.points, r.right], [0, 40, 0, 40]);
+  // two different options, exactly one right, for every short word of the course
+  const all = new Set(pool.map((i) => i._key));
+  d.items().filter((i) => i._ctx.les.type !== "letters" && i.ig.split(" ").length <= 3).forEach((i) => {
+    const q = d.rushQuestion(i, all), wrong = q.opts.find((o) => o !== i);
+    assert.ok(q.opts.length === 2 && q.opts.includes(i) && wrong, i.ig);
+    assert.ok(!d.enOverlap(i, wrong) && !d.picClash(i, wrong) && d.plain(i.ig) !== d.plain(wrong.ig) && i.en !== wrong.en, i.ig + " / " + wrong.ig);
+    if (q.pics) assert.ok(q.opts.every((o) => o.img), i.ig);
+  });
+  // a whole round, the first word missed
+  const play = (miss) => {
+    d.startRush(); const R = d.R; d.beginRush(); let first = null, seen = 0;
+    for (let k = 0; k < 2000 && d.R; k++) {
+      t.run(200); if (!d.R || R.q.done) continue;
+      const it = R.q.it; if (it === first) seen++;
+      const no = !!miss && !first; if (no) first = it;
+      d.answerRush(R.q.opts.findIndex((o) => (o === it) !== no));
+    }
+    assert.ok(!d.R, "the round ends"); if (miss) assert.ok(seen, "a missed word comes back"); return { R, first };
+  };
+  const { R, first } = play(true), after = json(d.S.words);
+  assert.ok(R.right > 20); assert.strictEqual(d.S.rush.best, R.score);
+  before[first._key].due = day; assert.deepStrictEqual(after, before);
+  assert.strictEqual(d.S.xp, 60); assert.strictEqual(d.S.streak, 3);
+  play(); play(); assert.strictEqual(d.S.xp, 70); assert.strictEqual(d.S.xpByDay[day], 20); assert.deepStrictEqual(json(d.S.words), before);
+  // Back pauses first and stops the clock; leaving then changes nothing
+  const kept = t.ls[KEY]; d.startRush(); d.beginRush(); t.run(3000); const left = d.R.left; assert.ok(left < 60);
+  assert.strictEqual(d.leaveRun(), false); t.run(5000); assert.strictEqual(d.R.left, left); assert.strictEqual(d.leaveRun(), true); assert.strictEqual(t.ls[KEY], kept);
+  const ok = { xp: 0, completed: {}, words: {} };
+  assert.ok(d.okState({ ...ok, rush: { best: 90 } })); assert.ok(d.okState(json(d.S)));
+  [null, 5, [], { best: "9" }, { best: -1 }, { calm: NaN }, { xp: "<b>" }, { day: 5 }].forEach((rush) => assert.ok(!d.okState({ ...ok, rush }), JSON.stringify(rush)));
+});
 
 test("tap a word: the longest phrase with a meaning wins, in every item, story line and helper example", () => {
   const all = items.filter((i) => !isRead(i._ctx.les)).concat(texts(), C.helpers.map((h) => ({ ig: h.from }))); let seen = 0;
