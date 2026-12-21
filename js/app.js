@@ -1788,7 +1788,7 @@
       chunks = []; heard = []; out.innerHTML = ""; stopAudio();
       const session = ++recSession;
       let myRec = null;
-      starting = true;
+      starting = true; status.textContent = "Opening the microphone…"; // taps are ignored until it is open
       try {
         const s = await navigator.mediaDevices.getUserMedia({ audio: true });
         if (disposed || !mic.isConnected || R?.state?.answered || session !== recSession) {
