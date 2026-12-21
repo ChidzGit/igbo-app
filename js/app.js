@@ -1359,6 +1359,7 @@
       endListen();
     } else if (R?.mode === "rush") {
       if (R.phase === "play") { pauseRush(); return false; } // the same: Back pauses first
+      if (R.phase === "paused" && R.score && !confirm("Leave without saving this round's points?")) return false;
     } else if (R && (R.i > 0 || R.state.answered) && !confirm(R.mode === "test" ? "Leave the test? Your lessons stay as they are." : "Quit? Your progress in this lesson will be lost.")) return false;
     R?.stopMic?.();
     R = null;
@@ -1769,6 +1770,7 @@
   function shortTip(t) { t = String(t).trim(); if (t.length <= 150) return t; const cut = t.slice(0, 150), k = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("; ")); return k > 60 ? cut.slice(0, k + 1) : cut.replace(/\s+\S*$/, "") + "…"; }
   // The word behind the wrong option that was picked, if the options were whole words.
   const pickedKey = (ex) => /^(mc-ig2en|mc-en2ig|listen-mc|pic-mc)$/.test(ex.type) && !ex.letters && (itemIndex[R.state.value]?.item || ALL_ITEMS().find((p) => p.en === R.state.value))?._key;
+  const CONT_WAIT = 400; // Continue appears where Check was, so a double tap on Check must not skip the correction
   function submit(ok, solution, almost) {
     if (R.state.answered) return;
     R.state.answered = true;
@@ -1817,7 +1819,8 @@
       <button class="mi-btn mi-btn--block text-button${ok ? "" : " mi-btn--danger"}" id="cont">Continue</button>`;
     const cont = document.getElementById("cont");
     cont.focus();
-    cont.onclick = () => { R.i++; renderStep(); };
+    const shownAt = Date.now();
+    cont.onclick = (e) => { if (e?.isTrusted && Date.now() - shownAt < CONT_WAIT) return; R.i++; renderStep(); };
     if (R.mode !== "test") save(() => grade(ex.item._key, ok, R.state.looked, !ok && pickedKey(ex))); // a test saves its words only when passed
   }
 
@@ -2905,14 +2908,14 @@
       ${dailyDone ? `<p class="text-body">Today's score: <b>${dailyDone.score}/${dailyDone.total}</b>. You can retake it — your best score counts.</p>` : ""}
       <button class="mi-btn mi-btn--block text-button" id="go" ${any ? "" : "disabled"}>${dailyDone ? "Retake today's test" : "Start today's test"}</button>
       ${any ? "" : `<p class="text-caption mi-muted mi-mt-2">Complete your first lesson to unlock the daily test.</p>`}</div>
+      ${top.length ? `<div class="mi-card"><h2 class="text-heading">Tricky words</h2><p class="text-caption mi-muted">You have ${tricky.length} tricky ${tricky.length === 1 ? "word" : "words"}.${tricky.length > top.length ? ` These ${top.length} come first.` : ""} See each one again, then try an easy question and a harder one.</p>
+      ${top.map((it) => wordRow(it, it.en)).join("")}
+      <button class="mi-btn mi-btn--secondary mi-btn--block text-button mi-mt-3" id="tricky">Practise ${top.length === 1 ? "this word" : `these ${top.length} words`}</button></div>` : ""}
       <div class="mi-card"><h2 class="text-heading">Practise your way</h2><p class="text-caption mi-muted">Up to ${DAILY_LEN} words, most overdue first. Your daily score stays the same.</p>
       <div class="mi-rounds">${rounds}</div></div>
       <div class="mi-card"><h2 class="text-heading">Word rush</h2><p class="text-caption mi-muted">${rushShort > 0 ? `Learn ${rushShort} more short ${rushShort === 1 ? "word" : "words"} to unlock this 60-second game.` : "60 seconds, two answers. Get words right in a row to multiply your score."}${S.rush?.best ? ` Best: ${S.rush.best}.` : ""}</p>
       <button class="mi-btn mi-btn--secondary mi-btn--block text-button" id="rush" ${rushShort > 0 ? "disabled" : ""}>Play</button></div>
       <div class="mi-card"><h2 class="text-heading">${ICON.flame.replace('class="mi-icon"', 'class="mi-icon mi-icon--streak"')}${liveStreak()}-day streak</h2>${weekRow()}</div>
-      <div class="mi-card"><h2 class="text-heading">Tricky words</h2>${top.length ? `<p class="text-caption mi-muted">You have ${tricky.length} tricky ${tricky.length === 1 ? "word" : "words"}.${tricky.length > top.length ? ` These ${top.length} come first.` : ""} See each one again, then try an easy question and a harder one.</p>
-      ${top.map((it) => wordRow(it, it.en)).join("")}
-      <button class="mi-btn mi-btn--secondary mi-btn--block text-button mi-mt-3" id="tricky">Practise ${top.length === 1 ? "this word" : `these ${top.length} words`}</button>` : `<p class="text-caption mi-muted">None right now. If you keep missing a word, it will wait here with extra help.</p>`}</div>
       <div class="mi-card"><h2 class="text-heading">Last 14 tests</h2>${hist.length ? barChart(hist.map(([d, v]) => ({ pct: (v.score / (v.total || 1)) * 100, title: `${d}: ${v.score}/${v.total}`, tick: d.slice(8) })), "Daily test scores, last 14 tests") : `<p class="text-body mi-muted">No tests yet.</p>`}</div>`;
     document.getElementById("go").onclick = startDaily;
     app.querySelectorAll("[data-round]").forEach((b) => b.onclick = () => startRound(b.dataset.round));
