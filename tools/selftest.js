@@ -1601,5 +1601,20 @@ test("listen: when the streak cannot be saved the session still completes and th
     n++; console.log("ok  family voices: a clip that cannot be read falls back to the app's recording");
   }
   n++; console.log("ok  listen: an empty recording counts as missing, and a unit without working recordings says so");
+  { // saving every recording for offline use
+    const s = stage({}), d = s.dbg, kept = new Set(), where = (f) => new URL(f, "https://example.org/").pathname;
+    const cache = { keys: async () => [...kept].map((p) => ({ url: "https://example.org" + p })), match: async (p) => kept.has(p), delete: async (p) => kept.delete(p) };
+    assert.ok(read("sw.js").includes(`const AUDIO_CACHE = "${d.AUDIO_CACHE}"`), "the page and sw.js name the same cache");
+    assert.strictEqual(Math.round(d.clipFiles.reduce((sum, f) => sum + fs.statSync(path.join(ROOT, f)).size, 0) / 1e6), d.CLIP_MB, "the size stated before saving");
+    let busy = 0, most = 0, online = true, got = 0;
+    s.W.fetch = async (f) => { most = Math.max(most, ++busy); await new Promise(setImmediate); busy--; if (!online) throw new TypeError("offline"); kept.add(where(f)); return { ok: true, headers: { get: () => "audio/mpeg" } }; };
+    const run = new AbortController();
+    await d.saveClips(await d.unsavedClips(cache), cache, run.signal, () => { if (++got === 10) run.abort(); });
+    assert.ok(most === 4 && kept.size < 20, "4 at a time, and Stop stops");
+    const left = await d.unsavedClips(cache); assert.strictEqual(left.length, d.clipFiles.length - kept.size, "carries on where it stopped");
+    online = false; const before = kept.size; assert.ok(await d.saveClips(left, cache, new AbortController().signal, () => {})); assert.strictEqual(kept.size, before);
+    online = true; assert.strictEqual(await d.saveClips(left, cache, new AbortController().signal, () => {}), null); assert.strictEqual((await d.unsavedClips(cache)).length, 0);
+    n++; console.log("ok  offline sound: saves every recording once, 4 at a time, and stops and carries on cleanly");
+  }
   console.log(DONE);
 })();
