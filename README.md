@@ -26,6 +26,17 @@ Progress is saved in your browser. Use **More → Export progress** to back it u
 - **Letters tab**: the alphabet lives in its own tab (vowels, consonants, double letters). Tap a letter to hear it, or practise each group. It is not part of the Learn path, so Section 1 starts with Greetings.
 - **Native-speaker audio** 🔊: many words play a real recording right in the app (from [Lingua Libre](https://lingualibre.org) on Wikimedia Commons and the [Nkọwa okwu / IgboAPI dataset](https://huggingface.co/datasets/nkowaokwu/ibo-dict), CC BY 4.0). New words and speaking exercises play it automatically (turn off under More → Sound). Words without a clip link to Nkọwa okwu instead. Played clips are kept for offline use. Family recordings can be dropped into `audio/parent/` (see the README there). Credits: More → Audio credits.
 - **Words**: every word, with a strength meter, search, and a 🔊 button.
+- **Phrasebook** (More or Words): what to say in everyday moments with family, with a big card to show someone.
+- **Word rush** (Daily): a 60-second game on words you have learned, with a no-timer option.
+- **Practise your way** (Daily): choose a Mixed, Listen, Speak or Write round.
+- **I know this: test me**: skip lessons you already know by passing a short test. **Now write them** then checks your spelling.
+- **Say it for real** (Daily): one phrase a week to say to a real person.
+- **Family check** (More): a relative says whether words are right and can record them. Their recordings then play in lessons. Recordings stay on the device.
+- **Sharp ears** (Letters): tell apart sounds that are close, such as b and gb.
+- **Stories** (More): every conversation in one list. Finished ones can be replayed or played as one of the speakers.
+- **My words** (Words): star words to keep and practise.
+- **Your journey** (More): how many words you know and which places you have lit up.
+- **Use it without internet** (More): save all recordings on the phone, about 34 MB.
 - **⚑ flags**: words still waiting for a native-speaker check (see `QUESTIONS-FOR-PARENT.md`).
 
 ## Files
