@@ -1,8 +1,36 @@
 /* Self-check for the code that protects progress and answers. Run from the project folder: node tools/selftest.js
-   Loads js/app.js in node with a tiny fake browser (no dependencies) and asserts the rules below. */
+   Loads js/app.js in node with a tiny fake browser (no dependencies) and asserts the rules below.
+   The slow checks run side by side: the script starts one copy of itself per group (--group=name) and adds up the results. */
 const vm = require("vm"), fs = require("fs"), path = require("path"), assert = require("assert");
 const ROOT = path.join(__dirname, "..");
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
+
+// A test runs in the group(s) it names, "rest" if none. Tests that share courseRuns or gapLines must share a group.
+const GROUPS = ["rest", "course", "cold", "choices", "mistakes"]; // at most 6, one process each
+const GROUP = (process.argv.find((a) => a.startsWith("--group=")) || "").slice(8);
+const DONE = "group finished"; // a child that exits without printing this did not get to its end
+if (!GROUP) return runGroups();
+assert.ok(GROUPS.includes(GROUP), "unknown group " + GROUP);
+function runGroups() {
+  const { spawn } = require("child_process"), names = new Set();
+  const runs = GROUPS.map((g) => new Promise((resolve) => {
+    const child = spawn(process.execPath, [__filename, ...process.argv.slice(2), "--group=" + g]);
+    let out = "";
+    child.stdout.setEncoding("utf8").on("data", (d) => (out += d)); child.stderr.setEncoding("utf8").on("data", (d) => (out += d));
+    child.on("error", (e) => (out += e.stack + "\n"));
+    child.on("close", (code, signal) => resolve({ g, out, code, signal }));
+  }));
+  (async () => {
+    const failed = [];
+    for (const run of runs) { // printed in the order of GROUPS, each as soon as it and those before it are done
+      const { g, out, code, signal } = await run, lines = out.trimEnd().split("\n"), done = lines[lines.length - 1] === DONE, ran = lines.filter((l) => l.startsWith("ok  "));
+      console.log("── " + g + " ──\n" + (done ? lines.slice(0, -1) : lines).join("\n"));
+      ran.forEach((l) => names.add(l.slice(4)));
+      if (code !== 0 || !done || !ran.length) failed.push(g + " (" + (signal || "exit " + code) + ", " + ran.length + " passed" + (done ? "" : ", did not finish") + ")");
+    }
+    if (failed.length) { console.log("\nFAILED: " + failed.join("; ")); process.exitCode = 1; } else console.log("\nall " + names.size + " checks passed");
+  })();
+}
 
 // Any property of the fake document/element is another fake that can be called, set or chained.
 const stub = new Proxy(function () {}, { get: (t, k) => (k === Symbol.toPrimitive ? () => "" : k === "length" ? 0 : k === "then" ? undefined : stub), apply: () => stub, construct: () => stub, set: () => true });
@@ -87,7 +115,7 @@ function stage(stored, opts) {
 const KEY = "mmuta-igbo-v1", BACKUP = KEY + "-backup", CORRUPT = KEY + "-corrupt";
 const json = (v) => JSON.parse(JSON.stringify(v)); // vm objects -> plain objects, so deepStrictEqual works across realms
 let n = 0;
-const test = (name, f) => { f(); n++; console.log("ok  " + name); };
+const test = (name, f, groups = "rest") => { if (!groups.split(" ").includes(GROUP)) return; f(); n++; console.log("ok  " + name); };
 
 const base = load({});
 const { dbg, C } = base;
@@ -418,8 +446,9 @@ test("every level of every lesson builds a non-empty quiz of at most 15 exercise
 });
 
 // ── Teach before test ── plays the app as a new learner and works out "known" by itself, without the app's helpers.
-const key3 = (s) => s.normalize("NFD").replace(/[̣̇]/g, (c) => (c === "\u0323" ? "1" : "2")).replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}12]/gu, ""); // dots count, tones do not
-const toks3 = (s) => s.split(/\s+/).map(key3).filter(Boolean);
+const cached = (f) => { const m = new Map(); return (s) => m.get(s) ?? m.set(s, f(s)).get(s); }; // these pure helpers run millions of times
+const key3 = cached((s) => s.normalize("NFD").replace(/[̣̇]/g, (c) => (c === "\u0323" ? "1" : "2")).replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}12]/gu, "")); // dots count, tones do not
+const toks3 = cached((s) => s.split(/\s+/).map(key3).filter(Boolean));
 const long3 = (it) => !it.ig.includes("…") && it.ig.trim().split(/\s+/).length >= 3;
 const BUILDING = ["bank", "fill-blank", "type", "listen-tap", "bank-en", "pattern"];
 function learner(t) { // what this learner has been shown, read from the saved progress
@@ -439,7 +468,7 @@ function learner(t) { // what this learner has been shown, read from the saved p
 // The longest run of one type that could have been another (a choice or a building question).
 const longestRun = (q) => { let n = 0, max = 0, last = ""; q.filter((e) => e.type !== "card").forEach((e) => { n = e.type === last ? n + 1 : 1; last = e.type; if (["mc-ig2en", "mc-en2ig", "listen-mc", "bank", "fill-blank", "type", "listen-type"].includes(e.type)) max = Math.max(max, n); }); return max; };
 // A new item of a level: never answered (a card alone is not an answer), nor any path item with the same spelling.
-const spelled = (s) => s.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{N}\p{M}\s]/gu, "").replace(/\s+/g, " ").trim();
+const spelled = cached((s) => s.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{N}\p{M}\s]/gu, "").replace(/\s+/g, " ").trim());
 const asks = (q) => q.filter((e) => e.type !== "card" && e.type !== "intro"); // cards are not questions
 const RECOGNISE = ["mc-ig2en", "mc-en2ig", "listen-mc", "pic-mc"];
 function cardBreaches(t, les, q, fail) {
@@ -534,17 +563,20 @@ test("a new learner is never asked for a sentence before its words are shown (wh
     console.log("    " + name + ": " + bad.length + " breaches in " + levels + " levels, longest queue " + max);
     Object.keys(by).forEach((r) => console.log("      rule " + r + ": " + by[r].length + ", e.g. " + by[r].slice(0, 2).map((b) => b.at + " " + b.why).join(" | ")));
   };
-  let bad = [], levels = 0, max = 0;
+  let bad = [], levels = 0, max = 0; const cold = [], odd = [];
+  if (GROUP === "course") {
   for (let k = 0; k < REPEATS; k++) { const r = playAll(pathSecs.flatMap((s) => s.lessons), (les, key, q, t) => { levels++; courseRuns.push({ id: les.id, key, q, t }); }); bad.push(...r.bad); max = Math.max(max, r.max); }
   report("course in order", bad, levels, max);
-  const cold = []; let run = 0;
+  }
+  if (GROUP === "cold") {
+  let run = 0;
   [["every unit cold", 0.15, REPEATS], ["every unit cold, all answers wrong", 1, 2]].forEach(([name, wrong, times]) => {
     const found = []; levels = max = 0;
     for (let k = 0; k < times; k++) { const t = load({}); pathSecs.forEach((s) => { const S = t.dbg.S; S.words = {}; S.levels = {}; S.completed = {}; const r = playAll(s.lessons, (les, key, q) => { levels++; if (wrong === 1) run = Math.max(run, longestRun(q)); }, { t, wrong }); found.push(...r.bad); max = Math.max(max, r.max); }); }
     report(name, found, levels, max); cold.push(...found);
   });
   console.log("    longest run of one type, all answers wrong: " + run);
-  const odd = [], t = load({}), levelLessons = lessons.filter((l) => l.type !== "letters"), any = (a) => a[Math.floor(Math.random() * a.length)]; levels = 400; max = 0;
+  const t = load({}), levelLessons = lessons.filter((l) => l.type !== "letters"), any = (a) => a[Math.floor(Math.random() * a.length)]; levels = 400; max = 0;
   for (let k = 0; k < levels; k++) { // saves of any shape: some words and helper cards seen, leftover mistakes, any level of any lesson
     const S = t.dbg.S, p = Math.random(), les = t.dbg.findLesson(any(levelLessons).id).les, key = any(t.dbg.levelsFor(les));
     S.words = {}; S.completed = {}; S.levels = { [les.id]: { r: {}, carry: les.items.concat(les._sent).filter(() => Math.random() < 0.3).map((i) => i.ig) } };
@@ -552,13 +584,14 @@ test("a new learner is never asked for a sentence before its words are shown (wh
     const q = t.dbg.buildLevel(les.id, key); max = Math.max(max, q.filter((e) => e.type !== "card").length); odd.push(...playQueue(t, les, key, q, 0.15));
   }
   report("random saves", odd, levels, max);
-  const least = Object.entries(perLevel).map(([id, n]) => [id, Math.min(...n)]), all = Object.values(perLevel).flat().sort((a, b) => a - b), mode = (id) => (t.dbg.findLesson(id.split("/")[0]).les.lessonMode === "read" ? " (reading)" : "");
+  }
+  const least = Object.entries(perLevel).map(([id, n]) => [id, Math.min(...n)]), all = Object.values(perLevel).flat().sort((a, b) => a - b), mode = (id) => (dbg.findLesson(id.split("/")[0]).les.lessonMode === "read" ? " (reading)" : "");
   console.log("    questions per level: min " + all[0] + ", median " + all[all.length >> 1] + ", max " + all[all.length - 1] + "; ever under 8: " + least.filter((x) => x[1] < 8).length + " of " + least.length + " levels; ever under 6: " + (least.filter((x) => x[1] < 6).map((x) => x.join(" ") + mode(x[0])).join(", ") || "none"));
   least.forEach(([id, n]) => assert.ok(n >= 8 || mode(id), id + " has a level of " + n + " questions"));
   console.log("    picture questions checked: " + picQs); assert.ok(picQs > 20, "the playthroughs ask picture questions");
   console.log("    typed by ear: " + earQs + " questions"); assert.ok(earQs > 50, "the playthroughs ask to type what you hear");
   assert.strictEqual(bad.length + cold.length + odd.length, 0);
-});
+}, "course cold");
 
 test("a learner who stops after some cards sees them again, and a word only shown is not a learned word", () => {
   const next = { focus() {} }, cont = { focus() {} }, t = load({}, null, { ids: { next, cont }, env: { confirm: () => true } }), { dbg } = t;
@@ -614,7 +647,7 @@ test("a learner who finished the earlier lessons gets sentences wherever they ar
   console.log("    content gaps: " + gaps.length + " of " + count.recap.length / REPEATS + " lessons cannot reach the aim with distinct sentences");
   gapLines = ["# Sentence gaps (to-do for the parent)", "", "**For the parent:** these lessons do not have enough existing sentences (items of 3+ words) to give every level the number of sentence questions it aims for (Build 2, Recap 4). The app uses what exists (it never asks for a sentence with a word the learner has not been shown). New sentences must be written and checked by you before they go in; none have been invented. Generated by `node tools/selftest.js --gaps`, for a learner who has finished all earlier lessons.", "", "A word is listed under \"no sentence anywhere\" if no sentence in the whole curriculum contains it.", ""];
   gaps.forEach((x) => gapLines.push("## " + x.id + " - " + x.title, "- Unit: " + x.unit + " (" + x.unitSents + " sentences in the unit)", "- Levels short of the aim: " + x.bad.join(", "), "- Words with no sentence anywhere: " + (x.noSent.length ? x.noSent.join("; ") : "none"), ""));
-});
+}, "course");
 
 test("helper phrases: each is in an item that is not unsure, and none is a lesson item", () => {
   const H = json(C.helpers), keys = new Set(items.map((i) => i._key));
@@ -669,7 +702,7 @@ test("all answers wrong, with mistakes coming back as in the app: no long run of
     }));
   });
   console.log("    longest run of one type in " + played + " levels: " + most); assert.ok(most <= 3, "a run of " + most);
-});
+}, "mistakes");
 
 test("Meet is winnable: no typing, only the lesson's own items, mistakes add at most 3 questions, one honest count", () => {
   const next = { focus() {} }, cont = { focus() {} }, page = new Proxy({ innerHTML: "" }, { get: (o, k) => (k in o ? o[k] : k === "querySelectorAll" ? () => [] : stub[k]) });
@@ -887,7 +920,7 @@ test("a sentence is rarely repeated in a level; data/sentences.js entries no les
   const L = gapLines.concat(["", "# Sentences in data/sentences.js that can never be used yet", "", "**For the parent:** each entry below has at least one word that no short item (one or two words) or helper phrase in the curriculum teaches before the end of the next unit, so the app never shows it (a borrowed sentence may only use words the learner has been shown). Either teach the missing word in a lesson, or change or remove the sentence. Nothing was changed in the Igbo. " + dead.length + " of " + entries + " entries. Generated by `node tools/selftest.js`.", ""]);
   let last = ""; dead.forEach((d) => { if (d.id !== last) { L.push("## " + d.id); last = d.id; } L.push("- " + d.x.ig + " (" + d.x.en + ") - untaught: " + d.miss.join(", ")); });
   if (process.argv.includes("--gaps")) fs.writeFileSync(path.join(ROOT, "docs", "SENTENCE-GAPS.md"), L.join("\n") + "\n");
-});
+}, "course");
 
 test("multiple choice never offers a second right answer (tone twin, overlapping meaning, same number)", () => {
   let checked = 0;
@@ -902,7 +935,7 @@ test("multiple choice never offers a second right answer (tone twin, overlapping
   assert.ok(dbg.enOverlap({ en: "Thank you" }, { en: "Thank you (very much)" }) && dbg.enOverlap({ en: "Thank you" }, { en: "Thank you very much" }));
   assert.ok(!dbg.enOverlap({ en: "Hello" }, { en: "Thank you" }));
   assert.strictEqual(dbg.numVal({ en: "500" }), 500); assert.strictEqual(dbg.numVal({ en: "Five hundred naira" }), 500); assert.strictEqual(dbg.numVal({ en: "Hello" }), null);
-});
+}, "choices");
 
 test("listening: wrong options are taught items that differ clearly from the answer", () => {
   let n = 0;
@@ -1314,6 +1347,7 @@ test("listen: when the streak cannot be saved the session still completes and th
 
 // Last, because it waits for promises.
 (async () => {
+  if (GROUP !== "rest") return console.log(DONE);
   const t = stage({}), jobs = t.dbg.units.get("jobs"), greet = t.dbg.units.get("greetings"), pool = t.dbg.listenPool();
   const open = async (sec, answer) => { t.W.fetch = async (f) => answer(pool.find((p) => p.file === f).sec === sec); if (t.dbg.R) t.dbg.leaveRun(); t.dbg.startListen(sec); while (!t.dbg.R.ready) await new Promise(setImmediate); return t.dbg.R; };
   const ok = { ok: true, blob: async () => ({ size: 9 }) }, empty = { ok: true, blob: async () => ({ size: 0 }) }, missing = { ok: false };
@@ -1326,5 +1360,5 @@ test("listen: when the streak cannot be saved the session still completes and th
   let first = true; const R = await open(greet, () => (first ? ((first = false), empty) : ok));
   assert.strictEqual(R.gap, ""); assert.ok(R.deck.length >= 6 && R.deck.every((x) => x.sec === greet));
   n++; console.log("ok  listen: an empty recording counts as missing, and a unit without working recordings says so");
-  console.log("\nall " + n + " checks passed");
+  console.log(DONE);
 })();
