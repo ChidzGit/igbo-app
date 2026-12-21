@@ -248,7 +248,8 @@
       && Object.keys(d.family || {}).every((k) => k.length <= 200) && each(d.familyAt, (k) => typeof k === "string" && k.length <= 200)
       && each(d.marks, (x) => typeof x === "string" && /^(\d{4}-\d\d-\d\d)?$/.test(x)) // milestones: id -> the day it was reached, "" when it was reached before days were kept
       && (d.rush === undefined || (o(d.rush) && ["best", "calm", "xp", "combo"].every((k) => d.rush[k] === undefined || (n(d.rush[k]) && d.rush[k] >= 0)) && (d.rush.day === undefined || typeof d.rush.day === "string"))) // Word rush: best scores with and without the timer, the longest combo, and the XP it gave on one day
-      && (d.ears === undefined || (o(d.ears) && (d.ears.xp === undefined || (n(d.ears.xp) && d.ears.xp >= 0)) && (d.ears.day === undefined || typeof d.ears.day === "string") && each(d.ears.weak, (v) => Number.isInteger(v) && v >= 0 && v <= EARS.weakMax))); // Sharp ears: how often each contrast is confused, and the XP it gave on one day
+      && (d.ears === undefined || (o(d.ears) && (d.ears.xp === undefined || (n(d.ears.xp) && d.ears.xp >= 0)) && (d.ears.day === undefined || typeof d.ears.day === "string") && each(d.ears.weak, (v) => Number.isInteger(v) && v >= 0 && v <= EARS.weakMax))) // Sharp ears: how often each contrast is confused, and the XP it gave on one day
+      && (d.tips === undefined || (Array.isArray(d.tips) && d.tips.length <= 50 && d.tips.every((t) => typeof t === "string" && t.length <= 40))); // ids of the welcome and the tips already shown
   }
   const EARS = { rounds: 10, need: 3, weakMax: 5, xpRound: 5, xpDay: 10 }; // Sharp ears; up here because okState runs at once
   function parseState(raw) {
@@ -347,6 +348,27 @@
       toast("This browser can't save your progress. Use Export to keep a copy.");
       return false;
     }
+  }
+  // Nothing learned or answered yet. Unreadable progress was kept as a copy, so that learner is not new.
+  function isNew() {
+    try { if (localStorage.getItem(CORRUPT_KEY)) return false; } catch (e) { /* storage blocked */ }
+    return !S.xp && !S.streak && !S.lastActive && !S.rush && ["completed", "nodes", "words", "daily", "xpByDay", "family", "familyAt"].every((k) => !Object.keys(S[k] || {}).length)
+      && Object.values(S.levels).every((l) => !Object.keys(l.r || {}).length);
+  }
+  const tipSeen = (id) => !!S.tips?.includes(id);
+  const markTip = (id) => { if (!tipSeen(id)) S.tips = [...(S.tips || []), id]; };
+  // Each tip shows once, the first time its target is on the screen: at most one per screen.
+  const TIPS = {
+    slow: [".mi-runner [data-slow]", "Too fast? Tap Slow to hear it slowly."],
+    word: [".mi-runner .mi-tap", "Tap an underlined word to see its meaning."],
+    review: ["#review", "Review brings words back before you forget them."]
+  };
+  function showTip() {
+    const id = Object.keys(TIPS).find((k) => !tipSeen(k) && app.querySelector(TIPS[k][0]));
+    if (!id) return;
+    app.querySelector(id === "review" ? "#review" : ".mi-runner-body").insertAdjacentHTML("afterend",
+      `<div class="mi-tip text-gloss" role="note" aria-label="Tip"><span>${TIPS[id][1]}</span><button type="button" class="mi-link text-button" data-tip="${id}">Dismiss</button></div>`);
+    save(() => markTip(id));
   }
   function liveStreak() {
     if (!S.lastActive) return 0;
@@ -1431,6 +1453,7 @@
     window.scrollTo(0, 0);
     stopAudio();
     bindStep(ex);
+    showTip();
     // "Hear it first": auto-play once on new cards and speaking prompts.
     if (S.autoAudio && !R.state.recall && (ex.type === "intro" || ex.type === "speak" || ex.type === "mc-lhear" || ex.type === "listen-mc" || ex.type === "listen-tap" || ex.type === "listen-type")) {
       const own = ex.type === "intro" && famPlays(ex.item), a = audioFor(ex.item), btn = app.querySelector(".mi-runner-body button[data-audio], .mi-runner-body button[data-voice]");
@@ -2303,6 +2326,7 @@
           <button class="mi-link text-button" id="seen">Dismiss</button></details>`);
         document.getElementById("seen").onclick = () => { if (save(() => { S.seenVersion = C.version; }, { rollback: true })) app.querySelector(".update").remove(); };
       }
+      showTip();
     } else document.getElementById("back").onclick = () => backTo("home");
 
     app.querySelectorAll("[data-pin], [data-turn]").forEach((b) => b.onclick = () => {
@@ -2314,6 +2338,57 @@
       viewHome(true);
       app.querySelector(b.dataset.pin ? ".pin.active" : `[data-turn="${b.dataset.turn}"]`).focus({ preventScroll: true });
     });
+  }
+
+  /* ───────────── welcome: two questions, shown once to a new learner. More reopens it as #welcome ───────────── */
+  let greeting = false; // the first-time welcome is on the screen
+  const KNOWS = [["home", "book", "None yet", "Start with your first words"], ["start-some", "phones", "I understand some", "Skip what you know"], ["start-speak", "say", "I speak it", "Help your family learn"]];
+  const MINUTES = [[5, 10], [10, 20], [15, 30]]; // minutes a day, daily XP goal: a level gives about 10 XP
+  function viewWelcome() {
+    const again = location.hash === "#welcome";
+    greeting = !again;
+    const ask = (n, title, rows, onPick) => {
+      app.innerHTML = `<div class="world"><div class="land"><div class="mapbox"><div class="mapart"><img src="img/town.webp" alt="" draggable="false"></div></div>
+          <div class="overlay"><div class="place-title"><small>Welcome to</small><h1 lang="ig">Mmụta Igbo</h1></div></div></div>
+        <section class="console"><div class="mission"><div class="missionline"><small>Question ${n} of 2</small><button class="unitlink" id="skip">${again ? "Close" : "Skip"}</button></div>
+          <h2 id="ask" tabindex="-1">${title}</h2>
+          ${rows.map(([symbol, label, small], k) => `<button class="listen-row" data-pick="${k}">${icon(symbol)}<span>${label}<small>${small}</small></span>${icon("right")}</button>`).join("")}</div></section></div>`;
+      document.getElementById("skip").onclick = () => again ? backTo("more") : endWelcome("home");
+      app.querySelectorAll("[data-pick]").forEach((b) => b.onclick = () => onPick(+b.dataset.pick));
+    };
+    ask(1, "How much Igbo do you know?", KNOWS.map((k) => k.slice(1)), (k) => {
+      const goals = MINUTES.map(([min, xp]) => ["time", min + " minutes", `${xp} XP a day${again && xp === S.goal ? ", your goal now" : ""}`, xp]);
+      if (again && !MINUTES.some(([, xp]) => xp === S.goal)) goals.push(["check", "Keep my goal", S.goal + " XP a day", S.goal]);
+      ask(2, "How long each day?", goals, (g) => {
+        endWelcome(KNOWS[k][0], goals[g][3]);
+        const next = !k && nextSkill();
+        if (next) playSkill(next);
+      });
+      document.getElementById("ask").focus();
+    });
+  }
+  // Home takes the place of the welcome in the history, so Back never returns to the questions.
+  function endWelcome(to, goal) {
+    greeting = false;
+    save(() => { if (goal) S.goal = goal; markTip("welcome"); });
+    history.replaceState({ from: history.state?.from }, "", "#home");
+    curView = "home";
+    if (to === "home") renderRoute(); else go(to);
+  }
+  function viewStart(speaks) {
+    const next = nextSkill(), tests = path.filter((s) => !complete(s)).slice(0, 3);
+    const lesson = next ? `<button class="listen-row" id="continue">${icon("book")}<span>${esc(next.les.title)}<small>${esc(next.sec.title)}</small></span>${icon("right")}</button>` : "";
+    app.innerHTML = `${heading("Where to start", "units", "All units", "list")}<div class="stack">${speaks ?
+      `<h2>Family check</h2><p>Say if our words are right, and record how you say them.</p>
+        <button class="gold mi-start" data-route="family">Open family check${icon("go")}</button>
+        ${lesson && `<h2>Or take a lesson</h2>${lesson}`}` :
+      `${tests.length ? `<h2>Skip what you know</h2><p>Pass a short test and that unit is done.</p>
+        ${tests.map((s) => `<button class="listen-row" data-test="${s.id}">${icon("spark")}<span>${esc(s.title)}<small>Test me</small></span>${icon("right")}</button>`).join("")}` : ""}
+        <h2>Practise speaking</h2>${listenBtn(next?.sec || path[path.length - 1], "listen-row")}
+        ${lesson && `<h2>Or take a lesson</h2>${lesson}`}`}</div>`;
+    document.getElementById("back").onclick = () => backTo("home");
+    if (next) document.getElementById("continue").onclick = () => playSkill(next);
+    app.querySelectorAll("[data-test]").forEach((b) => b.onclick = () => startTest(units.get(b.dataset.test)));
   }
 
   function viewUnits(place, target) {
@@ -3219,6 +3294,7 @@
         <button class="mi-btn mi-btn--secondary mi-btn--block text-button mi-mt-3" data-route="journey">Your journey</button>
         <div class="mi-field"><label class="text-body" for="goal">Daily XP goal</label>
           <span class="mi-select-wrap"><select class="mi-select text-body" id="goal">${[10, 20, 30, 50, 80].map((g) => `<option value="${g}" ${g === S.goal ? "selected" : ""}>${g} XP</option>`).join("")}</select></span></div>
+        <button class="mi-btn mi-btn--secondary mi-btn--block text-button" data-route="welcome">Change my level</button>
       </div>
       <div class="mi-card"><h2 class="text-heading">${ICON.chat}Family check</h2>
         <p class="text-body">Ask a relative who speaks Igbo to check words and record how they say them.</p>
@@ -3717,7 +3793,11 @@
     });
     app.className = choose ? "select-in" : place || unit ? "enter-in" : "";
     window.scrollTo(0, 0);
-    if (place || unit) viewUnits(place || placeFor(unit.id), unit?.id);
+    if (isNew()) S.seenVersion = C.version; // nothing is "new" to a new learner
+    if (greeting && name !== "home") { greeting = false; save(() => markTip("welcome")); } // left by a tab: shown once is enough
+    if (name === "welcome" || (name === "home" && isNew() && !tipSeen("welcome"))) viewWelcome();
+    else if (name === "start-some" || name === "start-speak") viewStart(name === "start-speak");
+    else if (place || unit) viewUnits(place || placeFor(unit.id), unit?.id);
     else if (name === "units") viewUnits();
     else if (choose) viewHome(true);
     else if (guide) viewGuide(guide.id);
@@ -3759,6 +3839,14 @@
     renderRoute();
   });
   document.addEventListener("click", (e) => {
+    const tip = e.target.closest("[data-tip]");
+    if (tip) {
+      const about = app.querySelector(TIPS[tip.dataset.tip][0]);
+      if (clicked === tip) clicked = about; // after a tap, Enter still checks the answer
+      tip.parentElement.remove();
+      about?.focus({ preventScroll: true });
+      return;
+    }
     const b = e.target.closest("[data-nav], [data-route], [data-listen]");
     if (b?.dataset.listen) startListen(units.get(b.dataset.listen));
     else if (b) go(b.dataset.nav || b.dataset.route);
@@ -3802,7 +3890,7 @@
     if (!document.hidden && syncFromStorage()) onExternalSync();
   });
   window.addEventListener("pagehide", interruptListen);
-  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { tapHtml, meaningHtml, learnedItems, listenPool, planListen, startListen, listenAct, leaveRun, playClip, stopAudio, units, nextSkill, okState, typedGrade, grade, save, liveStreak, markActive, finishRun, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, buildReview, buildLesson, altType, submit, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx, dlgTf, plain, enOverlap, numVal, picOpts, picClash, PIC_CLASH, wordRank, examplesFor, learnedWords, dueWords, roundPool, buildRound, startRound, renderRoute, buildTest, startTest, PHRASEBOOK, phraseItems, famList, famText, famFile, partQueue, partRoles, partClash, itemForIg, startRush, beginRush, rushPool, rushQuestion, rushScore, answerRush, okListenType, startRun, renderStep, metWords, tomorrowLine, sayPhrase, recallHint, MARKS, LEVELS, knownWords, newMarks, earContrasts, planEars, startEars, openEars, answerEars, finishEars, famPlays, voiceBtn, speakerBtn, playVoice, famKeep, famClips: () => famClips });
+  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { tapHtml, meaningHtml, learnedItems, listenPool, planListen, startListen, listenAct, leaveRun, playClip, stopAudio, units, nextSkill, okState, typedGrade, grade, save, liveStreak, markActive, finishRun, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, buildReview, buildLesson, altType, submit, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx, dlgTf, plain, enOverlap, numVal, picOpts, picClash, PIC_CLASH, wordRank, examplesFor, learnedWords, dueWords, roundPool, buildRound, startRound, renderRoute, buildTest, startTest, PHRASEBOOK, phraseItems, famList, famText, famFile, partQueue, partRoles, partClash, itemForIg, startRush, beginRush, rushPool, rushQuestion, rushScore, answerRush, okListenType, startRun, renderStep, metWords, tomorrowLine, sayPhrase, recallHint, MARKS, LEVELS, knownWords, newMarks, earContrasts, planEars, startEars, openEars, answerEars, finishEars, famPlays, voiceBtn, speakerBtn, playVoice, famKeep, famClips: () => famClips, isNew, endWelcome, showTip });
   stampMarks();
   renderRoute();
   // The list of clips arrives just after the first screen: draw it again so its speakers can use them.

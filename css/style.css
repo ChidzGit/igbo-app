@@ -1219,3 +1219,11 @@ button.score:hover { background: var(--surface-sunken); }
 .ears-mark { display: flex; align-items: center; gap: 4px; min-height: 24px; }
 .ears-mark .mi-icon { width: 18px; height: 18px; flex: none; stroke-width: 3; }
 .ears-tip { margin: 0 0 var(--space-4); color: var(--ink); }
+/* Welcome and one-time tips */
+.mission .listen-row { margin-bottom: 8px; }
+.mission .listen-row:last-child { margin-bottom: 0; }
+.mission h2:focus { outline: 0; }
+.stack > .mi-start { margin-bottom: 20px; }
+.mi-tip { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin: var(--space-2) 0; padding: 0 var(--space-3); border-left: 3px solid var(--ochre-ink); border-radius: var(--radius-md); background: var(--surface-sunken); color: var(--ink); }
+.mi-runner > .mi-tip { margin-inline: var(--space-4); }
+.mi-tip .mi-link { flex: none; min-height: 44px; }
