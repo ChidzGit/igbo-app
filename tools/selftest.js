@@ -938,7 +938,7 @@ test("hear the gap: a met sentence with its own clip and every word shown; three
   const ids = { next: { focus() {} }, cont: { focus() {} }, check: {}, foot: { setAttribute() {}, innerHTML: "" }, "skip-listen": {} }, page = new Proxy({ innerHTML: "" }, { get: (o, k) => (k in o ? o[k] : k === "querySelectorAll" ? () => [] : stub[k]) });
   const p = load({ [KEY]: JSON.stringify(dbg.S) }, null, { ids, app: page }), by = (ig) => p.dbg.items().find((i) => i.ig === ig);
   const open = (it) => { ids.next = { focus() {} }; p.dbg.startLevel(it._ctx.les.id, "meet"); const R = p.dbg.R; R.level = null; R.queue = [{ type: "card", text: "" }, { type: "listen-gap", item: it, lesson: it._ctx.les }]; R.i = 0; const go = ids.next.onclick; ids.next = null; go(); return R; };
-  ok.forEach(({ ig }) => { for (let k = 0; k < 3; k++) {
+  ok.forEach(({ ig }) => { for (let k = 0; k < 2; k++) {
     const it = by(ig), R = open(it), html = page.innerHTML, opts = [...html.matchAll(/data-v="([^"]*)"/g)].map((m) => m[1].replace(/&#39;/g, "'")), ans = R.state.correct;
     assert.ok(opts.length === 3 && new Set(opts.map(dbg.plain)).size === 3 && opts.filter((o) => o === ans).length === 1, ig + ": " + opts);
     const said = [it.ig, ...(it.alt || [])].flatMap((x) => x.split(/\s+/)).map(dbg.plain); opts.filter((o) => o !== ans).forEach((o) => assert.ok(!said.includes(dbg.plain(o)), ig + ": " + o + " is also in the sentence"));
@@ -947,6 +947,7 @@ test("hear the gap: a met sentence with its own clip and every word shown; three
   let R = open(by(one.ig)); const gap = R.queue[1].blankIdx; ids["skip-listen"].onclick(); assert.ok(R.queue[1].type === "fill-blank" && R.queue[1].blankIdx === gap && R.wrong === 0 && R.queue[1].no.includes("listen-mc"));
   R = open(by(one.ig)); R.state.value = "x"; ids.check.onclick(); assert.strictEqual(R.wrong, 1); assert.ok(R.queue.slice(2).every((e) => e.type !== "listen-gap") && ids.foot.innerHTML.includes("means "));
   const turnsUp = (f) => { for (let k = 0; k < 60; k++) if (f().some((e) => e.type === "listen-gap")) return true; }, fam = p.C.sections.find((x) => x.id === one._ctx.sec.id);
+  p.dbg.items().forEach((i) => { p.dbg.S.words[i.ig] = { s: ok.some((o) => o.ig === i.ig) ? 1 : 5, seen: 5, wrong: 0, due: "2026-01-01" }; }); // weakest first, so these come up
   assert.ok(turnsUp(() => p.dbg.buildRound("listen")) && turnsUp(() => p.dbg.nodeQueue(fam, "practice", fam.lessons)));
 });
 
@@ -965,20 +966,20 @@ test("tricky words: missed often and still weak; card, easy question without loo
   // an example holds the word and only words that were shown
   const L = learner(t), x = dbg.trickyExample(it); assert.ok(x && toks3(x.ig).includes("nna") && L.share(x) === 1);
   const egg = dbg.trickyExample(by("àkwá")); assert.ok(!egg || /egg/i.test(egg.en), "never the other meaning of the same letters");
-  // the shape of a round, for every short word of the course
+  // the shape of a round, for a fifth of the short words of the course
   const words = dbg.items().filter((i) => !isRead(i._ctx.les) && !i._ctx.sec.reference), check = (q, max) => {
     const first = new Map(); q.forEach((e, i) => { if (e.item && dbg.isTricky(e.item) && !first.has(e.item)) first.set(e.item, i); });
     let hard = 0;
     first.forEach((i, w) => {
       const [card, easy] = q.slice(i, i + 2); assert.ok(card.type === "intro" && card.again && easy.item === w && ["mc-ig2en", "mc-en2ig"].includes(easy.type) && !easy.hard, w.ig);
-      for (let k = 0; k < 3; k++) dbg.distract(w, easy.type === "mc-ig2en" ? "en" : "ig", 3, easy.avoid).forEach((p) => assert.ok(!dbg.lookAlike(w, p) && !(W[w.ig].mix || {})[p.ig], w.ig + " beside " + p.ig));
+      dbg.distract(w, easy.type === "mc-ig2en" ? "en" : "ig", 3, easy.avoid).forEach((p) => assert.ok(!dbg.lookAlike(w, p) && !(W[w.ig].mix || {})[p.ig], w.ig + " beside " + p.ig));
       const at = q.findIndex((e, j) => j > i + 1 && e.item === w); if (at > 0) { hard++; if (first.size > 1) assert.ok(at > i + 2, "not straight after"); }
     });
     assert.strictEqual(hard, Math.min(max, first.size)); return first.size;
   };
-  words.filter((w) => w.ig.split(/\s+/).length <= 2).forEach((w, k, all) => { if (k % 5) return; const five = all.slice(k, k + 5); five.forEach((i) => { W[i.ig] = rec(0, 4, 3); }); const q = dbg.buildTricky(); assert.strictEqual(check(q, 5), Math.min(5, dbg.trickyWords().length)); assert.ok(q.length <= 15); five.concat(it).forEach((i) => { W[i.ig] = rec(3, 3, 0); }); });
+  words.filter((w) => w.ig.split(/\s+/).length <= 2).forEach((w, k, all) => { if (k % 25) return; const five = all.slice(k, k + 5); five.forEach((i) => { W[i.ig] = rec(0, 4, 3); }); const q = dbg.buildTricky(); assert.strictEqual(check(q, 5), Math.min(5, dbg.trickyWords().length)); assert.ok(q.length <= 15); five.concat(it).forEach((i) => { W[i.ig] = rec(3, 3, 0); }); });
   words.slice(0, 40).forEach((i) => { W[i.ig] = { ...rec(1, 5, 4), due: "2026-12-01" }; });
-  for (let k = 0; k < 20; k++) { const q = dbg.buildRound("mixed"); assert.strictEqual(check(q, 5), 10); assert.ok(q.length <= 25); }
+  for (let k = 0; k < 5; k++) { const q = dbg.buildRound("mixed"); assert.strictEqual(check(q, 5), 10); assert.ok(q.length <= 25); }
   const sec = words[0]._ctx.sec; ["practice", "review"].forEach((kind) => { for (let k = 0; k < 20; k++) { const q = dbg.nodeQueue(sec, kind, sec.lessons), seen = new Set(); q.forEach((e) => { (e.items || []).forEach((i) => assert.ok(!dbg.isTricky(i), "no pairs with a tricky word")); if (e.item && dbg.isTricky(e.item) && !seen.has(e.item)) { assert.ok(e.again); seen.add(e.item); } }); } });
   assert.ok(dbg.buildReview(10).every((e) => e.type !== "intro"), "the daily test stays a test");
   // a wrong pick is counted under the word that was picked

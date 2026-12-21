@@ -1215,10 +1215,11 @@
   const trickyWords = () => learnedWords().map(({ it }) => it).filter(isTricky).sort((a, b) => S.words[b._key].wrong - S.words[a._key].wrong || S.words[a._key].s - S.words[b._key].s);
   // Short words that look or sound nearly the same but mean something else: 2 = the same letters without dots and tones.
   const lookAlike = (a, b) => {
-    if (a === b || ![a, b].every((x) => notLetters(x) && wordCount(x.ig) <= 2 && !x.ig.includes("…")) || enOverlap(a, b)) return 0;
-    const [x, y] = [a, b].map((i) => plain(i.ig).replace(/ /g, "")), sim = editSim(x, y);
+    if (a === b || ![a, b].every((x) => notLetters(x) && wordCount(x.ig) <= 2 && !x.ig.includes("…"))) return 0;
+    const [x, y] = [a, b].map((i) => plain(i.ig).replace(/ /g, "")), sim = Math.abs(x.length - y.length) > 0.4 * Math.max(x.length, y.length) ? 0 : editSim(x, y);
     const swap = x.length === 3 && y.length === 3 && [...x].findIndex((c, k) => c !== y[k]); // nna / nne: three letters, one of them easy to confuse
-    return x === y ? 2 : sim >= 0.7 || (sim > 0.6 && swap !== false && confusable(x[swap], y[swap])) ? sim : 0;
+    const like = x === y ? 2 : sim >= 0.7 || (sim > 0.6 && swap !== false && confusable(x[swap], y[swap])) ? sim : 0;
+    return like && !enOverlap(a, b) ? like : 0;
   };
   // The learned word it is mixed up with: the one picked for it twice or more, else its closest look-alike. None: undefined.
   function twinOf(it) {
