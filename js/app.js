@@ -265,7 +265,14 @@
       && each(d.marks, (x) => typeof x === "string" && /^(\d{4}-\d\d-\d\d)?$/.test(x)) // milestones: id -> the day it was reached, "" when it was reached before days were kept
       && (d.rush === undefined || (o(d.rush) && ["best", "calm", "xp", "combo"].every((k) => d.rush[k] === undefined || (n(d.rush[k]) && d.rush[k] >= 0)) && (d.rush.day === undefined || typeof d.rush.day === "string"))) // Word rush: best scores with and without the timer, the longest combo, and the XP it gave on one day
       && (d.ears === undefined || (o(d.ears) && (d.ears.xp === undefined || (n(d.ears.xp) && d.ears.xp >= 0)) && (d.ears.day === undefined || typeof d.ears.day === "string") && each(d.ears.weak, (v) => Number.isInteger(v) && v >= 0 && v <= EARS.weakMax))) // Sharp ears: how often each contrast is confused, and the XP it gave on one day
-      && (d.tips === undefined || (Array.isArray(d.tips) && d.tips.length <= 50 && d.tips.every((t) => typeof t === "string" && t.length <= 40))); // ids of the welcome and the tips already shown
+      && (d.tips === undefined || (Array.isArray(d.tips) && d.tips.length <= 50 && d.tips.every((t) => typeof t === "string" && t.length <= 40))) // ids of the welcome and the tips already shown
+      && (d.mission === undefined || okMission(d.mission));
+  }
+  // Say it for real: { week: its Monday, ig, used: phrases said to someone, oldest first, said?: true, how? }. A function, because okState runs at once.
+  function okMission(m) {
+    const ig = (v) => typeof v === "string" && v.length <= 200;
+    return !!m && typeof m === "object" && /^\d{4}-\d\d-\d\d$/.test(m.week) && ig(m.ig) && Array.isArray(m.used) && m.used.length <= 200 && m.used.every(ig)
+      && (m.said === undefined || m.said === true) && (m.how === undefined || ["good", "fixed", "shy"].includes(m.how));
   }
   const EARS = { rounds: 10, need: 3, weakMax: 5, xpRound: 5, xpDay: 10 }; // Sharp ears; up here because okState runs at once
   function parseState(raw) {
@@ -2939,6 +2946,68 @@
     app.querySelectorAll("[data-round]").forEach((b) => b.onclick = () => startRound(b.dataset.round));
     document.getElementById("rush").onclick = startRush;
     if (top.length) document.getElementById("tricky").onclick = () => startRun({ mode: "practice", round: "tricky", queue: buildTricky() });
+    showMission();
+  }
+
+  /* ───────────── Say it for real: one learned phrase a week to say to someone. The last card on Daily ───────────── */
+  const MISSION = { groups: ["greet", "family", "table", "thanks", "leave", "understand"], need: 3, xp: 5, kept: 200 };
+  const MISSION_HOW = { good: ["They understood", "Well done, that is what it is all for."], fixed: ["They corrected me", "Good, now you can learn how they say it. Ask them to record it for you."], shy: ["I was too shy", "That's fine. It gets easier each time."] };
+  const weekOf = (day) => { const [y, m, d] = day.split("-").map(Number); return addDays(day, -(new Date(y, m - 1, d).getDay() + 6) % 7); };
+  function missionPool() {
+    const learned = new Set(learnedItems().map(({ it }) => it));
+    return [...new Set(PHRASEBOOK.filter((p) => MISSION.groups.includes(p.id)).flatMap((p) => phraseItems(p.say)))].filter((it) => !it.unsure && learned.has(it));
+  }
+  // Phrases never said to anyone first, from a place that moves on each week, then the ones said longest ago.
+  function missionOrder(week, pool) {
+    const used = S.mission?.used || [], fresh = pool.filter((it) => !used.includes(it.ig)), at = Math.floor(Date.parse(week) / 6048e5) % (fresh.length || 1);
+    return [...fresh.slice(at), ...fresh.slice(0, at), ...pool.filter((it) => used.includes(it.ig)).sort((a, b) => used.indexOf(a.ig) - used.indexOf(b.ig))];
+  }
+  // This week's record: the saved one while it holds, otherwise a new one. null: nothing to show yet.
+  function mission() {
+    const m = S.mission, t = today(), now = !!m && [weekOf(t), weekOf(addDays(t, 1))].includes(m.week); // tomorrow's week too: a time zone change must not give a second one
+    if (now && m.said) return itemIndex[m.ig]?.item ? m : null;
+    const pool = missionPool();
+    if (pool.length < MISSION.need) return null;
+    if (now && pool.some((it) => it.ig === m.ig)) return m;
+    const week = now ? m.week : weekOf(t);
+    return { week, ig: missionOrder(week, pool)[0].ig, used: m?.used || [] };
+  }
+  function swapMission() {
+    return save(() => {
+      const m = mission();
+      if (!m || m.said) return;
+      const order = missionOrder(m.week, missionPool());
+      S.mission = { ...m, ig: order[(order.findIndex((it) => it.ig === m.ig) + 1) % order.length].ig };
+    }, { rollback: true });
+  }
+  function saidMission(ig) { // ig: the phrase on the screen, which another tab may have swapped since
+    return save(() => {
+      const m = mission();
+      if (!m || m.said) return;
+      S.mission = { ...m, ig, said: true, used: [...m.used.filter((k) => k !== ig), ig].slice(-MISSION.kept) };
+      addXp(MISSION.xp); markActive();
+    }, { rollback: true });
+  }
+  function showMission(focus) {
+    document.getElementById("mission")?.remove();
+    // Saved when first shown, so finishing a lesson does not change the phrase.
+    if (mission() !== (S.mission || null)) save(() => { const m = mission(); if (m) S.mission = m; });
+    const m = mission();
+    if (!m) return;
+    const it = itemIndex[m.ig].item, how = MISSION_HOW[m.how];
+    app.insertAdjacentHTML("beforeend", `<section class="mi-card" id="mission" aria-labelledby="mission-title"><h2 class="text-heading" id="mission-title">${ICON.chat}Say it for real</h2>
+      ${m.said ? `<p class="text-body" id="mission-said" tabindex="-1">You said it this week: +${MISSION.xp} XP. ${how ? how[1] : "How did it go?"}</p>` : `<p class="text-body">This week, say this to someone:</p>`}
+      <div class="mi-word-row"><div class="mi-word-row-main" id="mission-phrase"><p class="mi-word-row-ig mi-ig text-option" lang="ig">${esc(it.ig)}</p><p class="mi-word-row-en text-caption">${esc(it.en)}${it.note ? `<br>${esc(it.note)}` : ""}</p></div>
+        ${famPlays(it) || audioFor(it) ? `<div class="mi-word-row-side">${voiceBtn(it, false)}</div>` : ""}</div>
+      ${!m.said ? `<div class="mi-btnrow mi-mt-3"><button type="button" class="mi-btn text-button" id="mission-did">I said it</button><button type="button" class="mi-btn mi-btn--secondary text-button" id="mission-swap" aria-describedby="mission-phrase">Another one</button></div>` :
+        !how ? `<div class="mi-rounds">${Object.entries(MISSION_HOW).map(([k, [label]]) => `<button type="button" class="mi-btn mi-btn--secondary text-button" data-how="${k}">${label}</button>`).join("")}</div>` :
+        m.how === "fixed" ? `<button type="button" class="mi-btn mi-btn--secondary mi-btn--block text-button mi-mt-3" id="mission-family">Record it in Family check</button>` : ""}</section>`);
+    const on = (id, fn) => { const b = document.getElementById(id); if (b) b.onclick = fn; };
+    on("mission-swap", () => { stopAudio(); if (swapMission()) showMission("mission-swap"); });
+    on("mission-did", () => { stopAudio(); if (saidMission(it.ig)) { refreshStats(); viewDaily(); document.getElementById("mission-said")?.focus({ preventScroll: true }); } }); // the streak card changes too
+    on("mission-family", () => { go("family"); history.pushState({ ...history.state, fam: "mission" }, ""); famOpen("mission"); });
+    app.querySelectorAll("[data-how]").forEach((b) => b.onclick = () => { if (save(() => { if (S.mission?.said) S.mission.how = b.dataset.how; }, { rollback: true })) showMission("mission-said"); });
+    if (focus) document.getElementById(focus)?.focus({ preventScroll: true });
   }
 
   /* ───────────── Word rush: a 60-second arcade round on learned words ─────────────
@@ -3497,10 +3566,11 @@
      Answers: S.family[ig] = { v: "yes"|"diff"|"unsure", alt?, date }; S.familyAt[mode] = the word on screen when they stopped.
      Recordings: IndexedDB on this device only. Nothing here changes a lesson or clears a ⚑: a person reviews the answers. */
   const FAM_V = { yes: "That's right", diff: "We say it differently", unsure: "Not sure" };
-  const FAM_LISTS = { unsure: "Words being checked", audio: "Words with no recording" };
+  const FAM_LISTS = { unsure: "Words being checked", audio: "Words with no recording", mission: "This week's phrase" }; // mission opens from Say it for real only
   let fam = null, famClips = new Set(), famStore = true, famNote = ""; // fam: { mode, list, i, stopMic, leave } while a word is open; famNote: said once on the way back to the lists
   // Words from the learner's current, earlier and already started units first, then the rest, in course order.
   function famList(mode) {
+    if (mode === "mission") return [itemIndex[S.mission?.ig]?.item].filter(Boolean);
     const next = nextSkill(), at = next ? path.indexOf(next.sec) : path.length;
     const secs = [...path, ...C.sections.filter((s) => !path.includes(s))];
     const later = (s) => path.indexOf(s) > at && !s.lessons.some((l) => learnedOf(l).length);
@@ -3983,7 +4053,7 @@
     if (!document.hidden && syncFromStorage()) onExternalSync();
   });
   window.addEventListener("pagehide", interruptListen);
-  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { tapHtml, meaningHtml, learnedItems, listenPool, planListen, startListen, listenAct, leaveRun, playClip, stopAudio, units, nextSkill, okState, typedGrade, grade, save, liveStreak, markActive, finishRun, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, buildReview, buildLesson, altType, submit, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx, dlgTf, plain, enOverlap, numVal, picOpts, picClash, PIC_CLASH, wordRank, examplesFor, learnedWords, dueWords, roundPool, buildRound, startRound, renderRoute, buildTest, startTest, PHRASEBOOK, phraseItems, famList, famText, famFile, partQueue, partRoles, partClash, itemForIg, startRush, beginRush, rushPool, rushQuestion, rushScore, answerRush, okListenType, startRun, renderStep, metWords, tomorrowLine, sayPhrase, recallHint, MARKS, LEVELS, knownWords, newMarks, earContrasts, planEars, startEars, openEars, answerEars, finishEars, famPlays, voiceBtn, speakerBtn, playVoice, famKeep, famClips: () => famClips, isNew, endWelcome, showTip, isTricky, trickyWords, lookAlike, twinOf, trickyExample, helpTricky, buildTricky, buildPractice, okListenGap, gapSpots, shownSoFar, tagIgbo });
+  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { tapHtml, meaningHtml, learnedItems, listenPool, planListen, startListen, listenAct, leaveRun, playClip, stopAudio, units, nextSkill, okState, typedGrade, grade, save, liveStreak, markActive, finishRun, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, buildReview, buildLesson, altType, submit, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx, dlgTf, plain, enOverlap, numVal, picOpts, picClash, PIC_CLASH, wordRank, examplesFor, learnedWords, dueWords, roundPool, buildRound, startRound, renderRoute, buildTest, startTest, PHRASEBOOK, phraseItems, famList, famText, famFile, partQueue, partRoles, partClash, itemForIg, startRush, beginRush, rushPool, rushQuestion, rushScore, answerRush, okListenType, startRun, renderStep, metWords, tomorrowLine, sayPhrase, recallHint, MARKS, LEVELS, knownWords, newMarks, earContrasts, planEars, startEars, openEars, answerEars, finishEars, famPlays, voiceBtn, speakerBtn, playVoice, famKeep, famClips: () => famClips, isNew, endWelcome, showTip, isTricky, trickyWords, lookAlike, twinOf, trickyExample, helpTricky, buildTricky, buildPractice, okListenGap, gapSpots, shownSoFar, tagIgbo, missionPool, mission, swapMission, saidMission });
   stampMarks();
   renderRoute();
   // The list of clips arrives just after the first screen: draw it again so its speakers can use them.
