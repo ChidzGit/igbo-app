@@ -33,7 +33,8 @@ function runGroups() {
 }
 
 // Any property of the fake document/element is another fake that can be called, set or chained.
-const stub = new Proxy(function () {}, { get: (t, k) => (k === Symbol.toPrimitive ? () => "" : k === "length" ? 0 : k === "then" ? undefined : stub), apply: () => stub, construct: () => stub, set: () => true });
+const tipTarget = (q) => /\[data-slow\]$|\.mi-tap$|^#review$/.test(q); // the fake page has none of these, so no tip is saved in other checks
+const stub = new Proxy(function () {}, { get: (t, k) => (k === Symbol.toPrimitive ? () => "" : k === "length" ? 0 : k === "then" ? undefined : k === "querySelector" ? (q) => (tipTarget(q) ? null : stub) : stub), apply: () => stub, construct: () => stub, set: () => true });
 
 // Loads the app with the given localStorage contents; returns { dbg (the debug hooks), C (curriculum), ls (the storage map) }.
 function load(stored, sentences, opts) {
@@ -87,7 +88,7 @@ function stage(stored, opts) {
   let now = 0, id = 0;
   const timers = new Map(), log = [], audio = {}, page = {};
   const node = (key) => page[key] || (page[key] = { innerHTML: "", textContent: "", dataset: {}, style: {}, isConnected: true, setAttribute() {}, insertAdjacentHTML() {}, focus() {}, classList: { add() {}, remove() {}, toggle() {} },
-    querySelector: (q) => (q === "footer input" ? null : node(q)), querySelectorAll: () => [] });
+    querySelector: (q) => (q === "footer input" || tipTarget(q) ? null : node(q)), querySelectorAll: () => [] });
   const setTimeout = (fn, ms) => { timers.set(++id, { fn, at: now + (ms || 0) }); return id; };
   const clearTimeout = (t) => { timers.delete(t); };
   const player = { paused: true, ended: false, src: "", currentTime: 0, setAttribute() {}, removeAttribute() { this.src = ""; }, load() {}, on: {},
@@ -268,7 +269,7 @@ test("normal and old-format profiles load and save with nothing lost", () => {
     levels: { [A.id]: { r: { meet: { acc: 95, best: 95, n: 2, date: "2026-12-14" } }, carry: [a1] } },
     nodes: { "pr:greetings:1": { n: 1, best: 90, date: "2026-12-15" } },
     words: { [a1]: { s: 4, seen: 8, wrong: 1, last: "2026-12-15", due: "2026-12-22" } },
-    daily: { "2026-12-15": { score: 9, total: 10 } }, xpByDay: { "2026-12-15": 60 }
+    daily: { "2026-12-15": { score: 9, total: 10 } }, xpByDay: { "2026-12-15": 60 }, tips: ["welcome", "slow", "word", "review"]
   };
   const r1 = load({ [KEY]: JSON.stringify(normal) });
   assert.strictEqual(r1.dbg.save(), true);
@@ -288,6 +289,27 @@ test("normal and old-format profiles load and save with nothing lost", () => {
   assert.deepStrictEqual(savedOld.daily, old.daily); assert.deepStrictEqual(savedOld.xpByDay, old.xpByDay);
   assert.strictEqual(savedOld.words[a1].s, 3); assert.strictEqual(savedOld.words[b1].s, 1);
   assert.deepStrictEqual(savedOld.levels[B.id].carry, [b1]);
+});
+
+test("welcome: only for a learner with no progress, once; the goal is saved; each tip shows once and one at a time", () => {
+  const day = "2026-12-15", blank = { xp: 0, completed: {}, words: {} }, asks = (t) => t.page.app.innerHTML.includes("How much Igbo do you know?");
+  const open = (d, more) => stage(d ? { [KEY]: JSON.stringify(d), ...more } : more);
+  assert.ok(asks(open())); assert.ok(asks(open(blank)), "a saved setting is not progress");
+  // any kind of progress, however old the save, and progress that could not be read
+  [{ xp: 5 }, { streak: 1 }, { lastActive: day }, { words: { Ndewo: { s: 0, seen: 0 } } }, { completed: { x: {} } }, { nodes: { x: {} } }, { levels: { x: { r: { meet: {} } } } }, { daily: { [day]: { score: 1, total: 10 } } },
+    { xpByDay: { [day]: 5 } }, { family: { Ndewo: { v: "yes" } } }, { familyAt: { unsure: "Ndewo" } }, { rush: { best: 9 } }].forEach((x) => assert.ok(!asks(open({ ...blank, ...x })), JSON.stringify(x)));
+  assert.ok(!asks(stage({ [KEY]: "{BROKEN" }))); assert.ok(!asks(open(null, { [CORRUPT]: "{BROKEN" })));
+  // answering saves the goal and nothing else is lost; the next start opens Learn without the changelog
+  const t = open({ ...blank, speakOn: false }); t.dbg.endWelcome("home", 10);
+  const saved = JSON.parse(t.ls[KEY]); assert.strictEqual(saved.goal, 10); assert.strictEqual(saved.speakOn, false); assert.ok(saved.tips.includes("welcome")); assert.ok(t.dbg.okState(saved));
+  const again = open(saved); assert.ok(!asks(again)); assert.strictEqual(again.dbg.S.seenVersion, C.version);
+  const skipped = open(); skipped.dbg.endWelcome("home"); assert.strictEqual(JSON.parse(skipped.ls[KEY]).goal, 30);
+  // with every target on the page, each call shows the next unseen tip
+  const u = open({ ...blank, xp: 5, tips: ["welcome"] }), n = () => u.dbg.S.tips.length; u.dbg.S.tips = []; u.page.app.querySelector = () => u.page.app;
+  for (let k = 1; k <= 3; k++) { u.dbg.showTip(); assert.strictEqual(n(), k); }
+  u.dbg.showTip(); assert.strictEqual(n(), 3); assert.deepStrictEqual(JSON.parse(u.ls[KEY]).tips, ["slow", "word", "review"]);
+  assert.ok(u.dbg.okState({ ...blank, tips: [] }));
+  [null, "slow", {}, [5], ["x".repeat(41)], Array(51).fill("x")].forEach((tips) => assert.ok(!u.dbg.okState({ ...blank, tips }), JSON.stringify(tips)));
 });
 
 test("KPR-1: two tabs stay in sync, asleep tab catches up, in-progress lesson still counts", () => {
