@@ -21,7 +21,7 @@ function load(stored, sentences, opts) {
       };
       if (k === "addEventListener") return (ev, fn) => { (listeners["doc:" + ev] = listeners["doc:" + ev] || []).push(fn); };
       if (k === "hidden") return false;
-      if (k === "getElementById") return (id) => (id === "app" && opts.app) || (opts.ids && opts.ids[id]) || stub;
+      if (k === "getElementById") return (id) => (id === "app" && opts.app) || (opts.ids && id in opts.ids ? opts.ids[id] : stub); // null: not on the page
       if (k === "baseURI") return "https://example.org/";
       return stub[k];
     }
@@ -358,6 +358,41 @@ test("words search ranks exact, then starts with, then contains; examples use wh
   assert.deepStrictEqual(dbg.examplesFor("lọ", pool), []);
 });
 
+test("type what you hear: only voiced words or two-word phrases, right before this run; graded by the sound", () => {
+  const t = load({}), { dbg } = t, by = (ig) => dbg.items().find((i) => i.ig === ig), W = dbg.S.words, it = by("àkwá"), it2 = by("nsọ");
+  const rec = (s, seen) => ({ s, seen, wrong: 0, due: "2026-01-01" });
+  assert.ok(!dbg.okListenType(it), "never first contact"); W[it.ig] = rec(0, 0); assert.ok(!dbg.okListenType(it), "a card alone is not an answer");
+  W[it.ig] = rec(0, 1); assert.ok(!dbg.okListenType(it)); W[it.ig] = rec(1, 1); assert.ok(dbg.okListenType(it));
+  dbg.items().forEach((i) => { W[i.ig] = rec(3, 3); });
+  const ok = dbg.items().filter(dbg.okListenType), clips = new Set(Object.keys(t.W.AUDIO).map((k) => k.normalize("NFC")));
+  assert.ok(ok.length > 300); ok.forEach((i) => assert.ok([i.ig, ...(i.alt || [])].some((w) => clips.has(w.normalize("NFC"))) && i.ig.split(/\s+/).length <= 2 && !i.ig.includes("…") && i._ctx.les.type !== "letters" && i._ctx.les.lessonMode !== "read", i.ig));
+  // right for the first time within the run: not yet
+  delete W[it.ig]; dbg.startLevel(it._ctx.les.id, "meet"); dbg.grade(it.ig, true); assert.ok(!dbg.okListenType(it)); dbg.leaveRun();
+  // twins: tones never count, a dot more or less is "almost"; another word with the same meaning is not what was heard
+  ["ákwà", "akwa", "ákwá"].forEach((v) => assert.strictEqual(dbg.typedGrade(it, v, true), "strict")); assert.strictEqual(dbg.typedGrade(it2, "nso", true), "loose"); assert.strictEqual(dbg.typedGrade(by("nso"), "nsọ", true), "loose");
+  const groups = {}; ok.forEach((i) => (groups[dbg.plain(i.ig)] ||= []).push(i)); let twins = 0;
+  Object.values(groups).forEach((g) => g.forEach((a) => g.forEach((b) => { if (a !== b) twins++; assert.ok(dbg.typedGrade(a, b.ig, true), a.ig + " / " + b.ig); }))); assert.ok(twins > 10);
+  const [a, b] = items.filter((x) => x._ctx.les.type !== "letters").flatMap((x) => items.filter((y) => x.en === y.en && dbg.looseKey(x.ig) !== dbg.looseKey(y.ig) && ![x.ig, ...(x.alt || [])].some((v) => dbg.looseKey(v) === dbg.looseKey(y.ig))).map((y) => [x, y]))[0];
+  assert.strictEqual(dbg.typedGrade(a, b.ig), "strict"); assert.strictEqual(dbg.typedGrade(a, b.ig, true), null);
+  // a mistake comes back as another type
+  for (let k = 0; k < 50; k++) assert.notStrictEqual(dbg.altType({ type: "listen-type", item: it }), "listen-type");
+  // it does turn up: in review, practice and later levels
+  lessons.forEach((l) => { dbg.S.completed[l.id] = { times: 1, best: 80, date: "2026-01-01" }; });
+  const sec = t.C.sections.find((s) => s.id === "family"), has = (f) => { for (let k = 0; k < 40; k++) if (f().some((e) => e.type === "listen-type")) return true; };
+  assert.ok(has(() => dbg.buildReview(10))); ["practice", "review"].forEach((kind) => assert.ok(has(() => dbg.nodeQueue(sec, kind, sec.lessons)), kind));
+});
+
+test("type what you hear: nothing gives the word away before the answer, Can't listen now asks in text, the meaning comes after", () => {
+  const ids = { next: { focus() {} }, cont: { focus() {} }, check: {}, foot: { setAttribute() {}, innerHTML: "" }, "skip-listen": {}, answer: { focus() {}, classList: { add() {} } } }, page = new Proxy({ innerHTML: "" }, { get: (o, k) => (k in o ? o[k] : k === "querySelectorAll" ? () => [] : stub[k]) });
+  const t = load({}, null, { ids, app: page }), it = t.dbg.items().find((i) => i.ig === "nsọ");
+  const open = () => { t.dbg.startLevel(it._ctx.les.id, "meet"); const R = t.dbg.R; R.level = null; R.queue = [{ type: "card", text: "" }, { type: "listen-type", item: it, lesson: it._ctx.les }]; R.i = 0; const go = ids.next.onclick; ids.next = null; go(); ids.next = { focus() {} }; return R; };
+  let R = open(); const text = page.innerHTML.replace(/data-audio="[^"]*"/g, "");
+  assert.ok(text.includes("Type what you hear") && text.includes("skip-listen") && !text.includes(it.ig) && !/sacred|holy/.test(text.replace(/<p class="mi-level-pip.*?<\/p>/, "")));
+  ids.answer.value = "nso"; ids.check.onclick(); assert.strictEqual(R.correct, 1); assert.ok(ids.foot.innerHTML.includes("Watch the dots") && ids.foot.innerHTML.includes("means " + it.en));
+  R = open(); ids["skip-listen"].onclick(); assert.strictEqual(R.queue[1].type, "type"); assert.ok(R.queue[1].no.includes("listen-mc") && page.innerHTML.includes("sacred")); assert.strictEqual(R.wrong, 0);
+  R = open(); ids.answer.value = "zzz"; ids.check.onclick(); assert.strictEqual(R.wrong, 1); assert.ok(R.queue.slice(2).every((e) => e.type !== "listen-type"));
+});
+
 test("word strength rises once per day, falls on a wrong answer", () => {
   const k = items[0].ig;
   [1, 2, 3, 4].forEach(() => dbg.grade(k, true));
@@ -402,7 +437,7 @@ function learner(t) { // what this learner has been shown, read from the saved p
   return { shown, phrases, meet, share, missing, isHelper: (it) => helpers.some((h) => h.ig === it.ig) };
 }
 // The longest run of one type that could have been another (a choice or a building question).
-const longestRun = (q) => { let n = 0, max = 0, last = ""; q.filter((e) => e.type !== "card").forEach((e) => { n = e.type === last ? n + 1 : 1; last = e.type; if (["mc-ig2en", "mc-en2ig", "listen-mc", "bank", "fill-blank", "type"].includes(e.type)) max = Math.max(max, n); }); return max; };
+const longestRun = (q) => { let n = 0, max = 0, last = ""; q.filter((e) => e.type !== "card").forEach((e) => { n = e.type === last ? n + 1 : 1; last = e.type; if (["mc-ig2en", "mc-en2ig", "listen-mc", "bank", "fill-blank", "type", "listen-type"].includes(e.type)) max = Math.max(max, n); }); return max; };
 // A new item of a level: never answered (a card alone is not an answer), nor any path item with the same spelling.
 const spelled = (s) => s.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{N}\p{M}\s]/gu, "").replace(/\s+/g, " ").trim();
 const asks = (q) => q.filter((e) => e.type !== "card" && e.type !== "intro"); // cards are not questions
@@ -441,6 +476,7 @@ function playQueue(t, les, key, q, wrongRate) {
       return;
     }
     if (e.type === "pic-mc") { picQs++; picRules(e, L, fail); }
+    if (e.type === "listen-type") { earQs++; if (!before.has(it.ig) || long3(it) || !t.dbg.okListenMc(it) || key === "meet" || key === "practise") fail("ear", e, "typed by ear too soon, or without a recording"); }
     const own = les.items.some((x) => x.ig === it.ig), share = L.share(it);
     if (long3(it)) {
       if (!own && share < 1) fail(1, e, "borrowed sentence with a word never shown");
@@ -467,7 +503,7 @@ function playQueue(t, les, key, q, wrongRate) {
   return bad;
 }
 // A picture question: only items with a picture, 3 or 4 of them with the answer, no two that both fit one word, and its word shown first.
-let picQs = 0;
+let picQs = 0, earQs = 0;
 const picClash = (a, b) => dbg.PIC_CLASH.some(([w, ...l]) => (a.ig === w && l.includes(b.ig)) || (b.ig === w && l.includes(a.ig)));
 function picRules(e, L, fail) {
   const p = e.pics || [];
@@ -520,6 +556,7 @@ test("a new learner is never asked for a sentence before its words are shown (wh
   console.log("    questions per level: min " + all[0] + ", median " + all[all.length >> 1] + ", max " + all[all.length - 1] + "; ever under 8: " + least.filter((x) => x[1] < 8).length + " of " + least.length + " levels; ever under 6: " + (least.filter((x) => x[1] < 6).map((x) => x.join(" ") + mode(x[0])).join(", ") || "none"));
   least.forEach(([id, n]) => assert.ok(n >= 8 || mode(id), id + " has a level of " + n + " questions"));
   console.log("    picture questions checked: " + picQs); assert.ok(picQs > 20, "the playthroughs ask picture questions");
+  console.log("    typed by ear: " + earQs + " questions"); assert.ok(earQs > 50, "the playthroughs ask to type what you hear");
   assert.strictEqual(bad.length + cold.length + odd.length, 0);
 });
 

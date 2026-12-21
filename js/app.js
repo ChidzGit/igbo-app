@@ -396,7 +396,8 @@
   // Every accepted Igbo answer: the item, its alternatives, and any item with exactly the same English meaning (goodbye: Ka ọ dị / Ka ọmesịa).
   const answersFor = (it) => sameEnItems(it).flatMap((p) => [p.ig, ...(p.alt || [])]).concat(it.ig, it.alt || []);
   // Typed answer: "strict" (dots right), "loose" (only the dots under ị ọ ụ ṅ missing) or null (wrong). Tone marks never count.
-  const typedGrade = (it, v) => { const a = answersFor(it); return a.some((x) => strictKey(x) === strictKey(v)) ? "strict" : a.some((x) => looseKey(x) === looseKey(v)) ? "loose" : null; };
+  // heard: another word with the same meaning is not what the recording says.
+  const typedGrade = (it, v, heard) => { const a = heard ? [it.ig, ...(it.alt || [])] : answersFor(it); return a.some((x) => strictKey(x) === strictKey(v)) ? "strict" : a.some((x) => looseKey(x) === looseKey(v)) ? "loose" : null; };
   // Split on a separator outside parentheses.
   function splitTop(s, sep) { const out = []; let d = 0, cur = ""; for (const ch of String(s)) { if (ch === "(") d++; else if (ch === ")") d = Math.max(0, d - 1); if (ch === sep && !d) { out.push(cur); cur = ""; } else cur += ch; } out.push(cur); return out.map((x) => x.trim()); }
   // English prompt for en->ig exercises: first meaning big, the rest small as a hint.
@@ -559,7 +560,7 @@
     if (les.type === "letters") return letterWord(item) ? ["mc-lword"] : [];
     if (wordCount(item.ig) > 8) return [];
     const o = typeOpts(item);
-    return ["mc-en2ig", ...(o.bank ? ["bank"] : []), ...(o.type ? ["type"] : [])];
+    return ["mc-en2ig", ...(o.bank ? ["bank"] : []), ...(o.type ? ["type"] : []), ...(okListenType(item) ? ["listen-type"] : [])];
   }
   function typePicker() {
     let speak = 0;
@@ -736,7 +737,7 @@
     "mc-ig2en": "Select the correct meaning", "mc-en2ig": "Select the correct Igbo",
     "bank": "Translate this sentence", "type": "Write this in Igbo", "match": "Tap the pairs", "speak": "Speak this sentence",
     "fill-blank": "Fill in the blank",
-    "bank-en": "Write this in English", "listen-tap": "Tap what you hear", "listen-mc": "What did you hear?",
+    "bank-en": "Write this in English", "listen-tap": "Tap what you hear", "listen-mc": "What did you hear?", "listen-type": "Type what you hear",
     "pattern": "Select the missing word", "next-line": "What comes next?"
   };
   // Extension registry for new exercise types (G/I): EXT[type] = { render(ex) -> {body, foot?}, bind(ex) }. Call submit(ok, solution) to grade.
@@ -752,6 +753,8 @@
   // Audio-only types are only ever scheduled for items that have a clip (never a silent speaker).
   const okListenMc = (it) => notLetters(it) && hasAudio(it) && !it.ig.includes("…") && wordCount(it.ig) <= 8;
   const okListenTap = (it) => { const n = igToks(it).length; return notLetters(it) && hasAudio(it) && !it.ig.includes("…") && n >= 2 && n <= 7; };
+  // Typed by ear: one or two words, right at least once before this run.
+  const okListenType = (it) => notLetters(it) && hasAudio(it) && wordCount(it.ig) <= 2 && typeOpts(it).type && (R?.right ? R.right.has(it._key) : S.words[it._key]?.s >= 1);
   // English tiles for an Igbo sentence: first meaning, lower-case, no punctuation, 2-6 words.
   const enRaw = (it) => String(it.en).replace(/\([^)]*\)/g, " ").split(/[\/;]/)[0].replace(/\s+/g, " ").trim();
   const enToks = (it) => enRaw(it).split(" ").map((t) => t.toLowerCase().replace(/[.,!?;:…"“”]+$/u, "").replace(/^["“”]+/u, "")).filter(Boolean);
@@ -891,13 +894,14 @@
   const spare = (body, e) => body.some((x) => x !== e && x.item === e.item && !isCard(x));
   // Swap some planned exercises for the new types (same items, so counts stay at <= 12 + HARD). Never twice for one exercise.
   function applyExtras(body, key, les, mkx, lv) {
-    const plan = key === "meet" || key === "practise" ? { lmc: 1, ben: 1 } : key === "build" ? { ltap: 1, lmc: 1, ben: 1, pat: 1 } : key === "recap" ? { ltap: 2 } : { ltap: 1, ben: 1 };
+    const plan = key === "meet" || key === "practise" ? { lmc: 1, ben: 1 } : key === "build" ? { ltap: 1, lmc: 1, ben: 1, pat: 1, lty: 1 } : key === "recap" ? { ltap: 2, lty: 1 } : { ltap: 1, ben: 1, lty: 1 };
     const conv = (n, to, ok, from) => { let c = 0; from.forEach((src) => body.forEach((e) => { if (c < n && e.type === src && !e.hard && !e.prev && !e.xconv && e.item && ok(e.item)) { e.type = to; e.xconv = true; c++; } })); };
     if (plan.pat) {
       const pt = findPattern(les);
       if (pt && lv.focus.includes(pt.target) && lv.can(pt.target)) { const ex = Object.assign(mkx("pattern", pt.target), { pat: pt, xconv: true }), at = body.findIndex((e) => (e.type === "fill-blank" || e.type === "bank") && !e.hard && !e.xconv && !e.prev && (e.item === pt.target || spare(body, e))); if (at >= 0) body[at] = ex; else if (body.length < lv.room) body.push(ex); }
     }
     if (plan.ltap) conv(plan.ltap, "listen-tap", (it) => okListenTap(it) && lv.can(it), ["bank", "fill-blank", "type"]);
+    if (plan.lty) conv(plan.lty, "listen-type", okListenType, ["type", "mc-en2ig", "mc-ig2en"]);
     if (plan.lmc) conv(plan.lmc, "listen-mc", okListenMc, ["mc-ig2en", "mc-en2ig", "fill-blank"]);
     if (plan.ben) conv(plan.ben, "bank-en", (it) => okBankEn(it) && lv.can(it), ["mc-ig2en", "bank"]);
     return body;
@@ -928,7 +932,7 @@
     return c.length ? pick(c, 1)[0] : same;
   }
   // A fourth question of one type in a row becomes another type that fits its item. Called when a level is built and, as mistakes come back in between, when a question is drawn.
-  const VARIES = new Set(["mc-ig2en", "mc-en2ig", "listen-mc", "bank", "type", "fill-blank"]);
+  const VARIES = new Set(["mc-ig2en", "mc-en2ig", "listen-mc", "bank", "type", "fill-blank", "listen-type"]);
   function vary(ex, before) {
     const last = before.filter((e) => e.type !== "card").slice(-3);
     if (VARIES.has(ex.type) && notLetters(ex.item) && last.length === 3 && last.every((e) => e.type === ex.type)) ex.type = altType(ex.first ? { ...ex, no: [...(ex.no || []), ...BUILDS] } : ex); // a first question stays recognition
@@ -960,7 +964,7 @@
     // Sentence-led: aim for 50% in Build, 60% in Recap.
     const share = key === "recap" ? 0.6 : key === "build" ? 0.5 : 0, goal = () => Math.max(need, Math.ceil(share * all().length));
     const prefs = key === "recap" ? ["type", "bank", "fill-blank"] : key === "build" ? ["bank", "fill-blank", "type"] : ["bank", "fill-blank", "mc-ig2en"];
-    const single = (e) => e.item && !e.first && !e.prev && !isSentEx(e) && !["intro", "speak", "match"].includes(e.type) && wordCount(e.item.ig) < 3;
+    const single = (e) => e.item && !e.first && !e.prev && !isSentEx(e) && !["intro", "speak", "match", "listen-type"].includes(e.type) && wordCount(e.item.ig) < 3;
     let added = 0;
     for (const it of pool) {
       if (!need || count() >= goal()) return;
@@ -1282,10 +1286,11 @@
       body = `${head(label)}
         <div class="mi-prompt-word">${toEn ? `<span class="text-word mi-ig">${tapHtml(it)}</span>` + listen(it) + flag(it) : enPromptHtml(it.en)}</div>
         ${mcMarkup(opts.map((o) => o[field]), !toEn)}`;
-    } else if (ex.type === "type") {
-      const it = ex.item;
-      body = `${head(INSTR.type)}
-        <div class="mi-prompt-word">${enPromptHtml(it.en)}</div>
+    } else if (ex.type === "type" || ex.type === "listen-type") {
+      const it = ex.item, hear = ex.type === "listen-type";
+      if (hear) foot += skipListen;
+      body = `${head(INSTR[ex.type])}
+        <div class="mi-prompt-word${hear ? " mi-listen" : ""}">${hear ? listenOnly(it) : enPromptHtml(it.en)}</div>
         <textarea class="mi-input mi-ig text-option" id="answer" placeholder="Type in Igbo…" aria-label="Your answer in Igbo" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
         <p class="mi-input-hint text-caption mi-muted">Use your keyboard; tap a key below for ị ọ ụ ṅ</p>
         <div class="mi-keys" aria-label="Igbo letters">${["ị", "ọ", "ụ", "ṅ", "Ị", "Ọ", "Ụ", "'"].map((k) => `<button class="mi-key mi-ig text-option" data-k="${k}" aria-label="Insert ${k}">${k}</button>`).join("")}</div>`;
@@ -1327,7 +1332,7 @@
     stopAudio();
     bindStep(ex);
     // "Hear it first": auto-play once on new cards and speaking prompts.
-    if (S.autoAudio && (ex.type === "intro" || ex.type === "speak" || ex.type === "mc-lhear" || ex.type === "listen-mc" || ex.type === "listen-tap")) {
+    if (S.autoAudio && (ex.type === "intro" || ex.type === "speak" || ex.type === "mc-lhear" || ex.type === "listen-mc" || ex.type === "listen-tap" || ex.type === "listen-type")) {
       const a = audioFor(ex.item), btn = app.querySelector(".mi-runner-body button[data-audio]");
       if (a) setTimeout(() => { if (R && R.queue[R.i] === ex && !R.state.answered && !ex.noAudio) playClip(a.file, btn, true); }, durBase());
     }
@@ -1352,7 +1357,8 @@
       bindMc();
       if (ex.type === "mc-lhear") { const sk = document.getElementById("skip-listen"); if (sk) sk.onclick = () => { stopAudio(); showLetterHint(ex); }; }
     }
-    if (ex.type === "type") {
+    if (ex.type === "type" || ex.type === "listen-type") {
+      bindSkipListen(ex, "type");
       const ta = document.getElementById("answer");
       ta.focus();
       ta.oninput = () => { check.disabled = !ta.value.trim(); };
@@ -1363,7 +1369,7 @@
         ta.selectionStart = ta.selectionEnd = s + b.dataset.k.length; ta.focus(); ta.oninput();
       });
       check.onclick = () => {
-        const g = typedGrade(ex.item, ta.value);
+        const g = typedGrade(ex.item, ta.value, ex.type === "listen-type");
         ta.disabled = true;
         ta.classList.add(g ? "is-correct" : "is-wrong");
         submit(!!g, ex.item.ig, g === "loose" ? "Almost! Watch the dots: " : null);
@@ -1579,7 +1585,7 @@
     const it = ex.item;
     // Answer line: the Igbo in mi-ig 600 with a replay speaker; when right, "X means Y".
     const igSol = solution === it.ig || ex.q?.type === "next-line";
-    const sol = showSol ? `Correct answer: <span class="${igSol ? "mi-ig " : ""}mi-ig-em">${igSol ? tapHtml(solution === it.ig ? it : { ig: solution }) : esc(solution)}</span>`
+    const sol = showSol ? `Correct answer: <span class="${igSol ? "mi-ig " : ""}mi-ig-em">${igSol ? tapHtml(solution === it.ig ? it : { ig: solution }) : esc(solution)}</span>${ex.type === "listen-type" ? " means " + esc(it.en) : ""}`
       : `<span class="mi-ig mi-ig-em">${tapHtml(it)}</span> means ${esc(it.en)}`;
     foot.innerHTML = `<p class="mi-sheet-head text-heading"><span class="mi-sheet-mark">${ok ? ICON.check : ICON.close}</span>${esc(msg)}</p>
       ${ex.type === "pic-mc" && ok ? "" : picHtml(it, "mi-pic--sm")}<div class="mi-sheet-sol text-body"><span>${sol}</span>${speakerBtn(it, false)}</div>
@@ -1772,7 +1778,7 @@
     }
     return out;
   }
-  const typeFits = (t, it) => t === "listen-tap" ? okListenTap(it) : t === "listen-mc" ? okListenMc(it) : t === "bank-en" ? okBankEn(it) : t.startsWith("mc") ? true : !!typeOpts(it)[t];
+  const typeFits = (t, it) => t === "listen-tap" ? okListenTap(it) : t === "listen-mc" ? okListenMc(it) : t === "listen-type" ? okListenType(it) : t === "bank-en" ? okBankEn(it) : t.startsWith("mc") ? true : !!typeOpts(it)[t];
   function nodeQueue(sec, kind, lessons) {
     const pool = lessons.filter((l) => l.type !== "letters").flatMap((l) => learnedOf(l));
     if (!pool.length) return [];
@@ -1780,8 +1786,8 @@
     const mkx = (type, it, extra) => Object.assign(mk(type, it, sec, it._ctx.les), extra || {});
     const pickType = (it, hardLean) => {
       const s = (S.words[it._key] || {}).s || 0;
-      const prefs = hardLean ? ["type", "bank", "listen-tap", "fill-blank", "bank-en", "mc-en2ig"]
-        : s <= 2 ? ["mc-ig2en", "mc-en2ig", "fill-blank", "bank", "listen-mc", "bank-en"] : ["bank", "fill-blank", "listen-mc", "type", "listen-tap", "mc-en2ig", "bank-en"];
+      const prefs = hardLean ? ["type", "bank", "listen-tap", "listen-type", "fill-blank", "bank-en", "mc-en2ig"]
+        : s <= 2 ? ["mc-ig2en", "mc-en2ig", "fill-blank", "bank", "listen-mc", "bank-en"] : ["bank", "fill-blank", "listen-mc", "type", "listen-tap", "listen-type", "mc-en2ig", "bank-en"];
       const u = used.get(it) || new Set(), c = prefs.filter((t) => typeFits(t, it)), fresh = c.filter((t) => !u.has(t));
       const t = fresh.length ? pick(fresh.slice(0, 3), 1)[0] : (c[0] || "mc-ig2en");
       u.add(t); used.set(it, u); return t;
@@ -3363,6 +3369,6 @@
     if (!document.hidden && syncFromStorage()) onExternalSync();
   });
   window.addEventListener("pagehide", interruptListen);
-  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { tapHtml, meaningHtml, learnedItems, listenPool, planListen, startListen, listenAct, leaveRun, playClip, stopAudio, units, nextSkill, okState, typedGrade, grade, save, liveStreak, markActive, finishRun, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, buildReview, buildLesson, altType, submit, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx, dlgTf, plain, enOverlap, numVal, picOpts, picClash, PIC_CLASH, wordRank, examplesFor, learnedWords, dueWords, roundPool, buildRound, startRound, renderRoute, buildTest, startTest, PHRASEBOOK, phraseItems, famList, famText, famFile, partQueue, partRoles, partClash, itemForIg, startRush, beginRush, rushPool, rushQuestion, rushScore, answerRush });
+  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { tapHtml, meaningHtml, learnedItems, listenPool, planListen, startListen, listenAct, leaveRun, playClip, stopAudio, units, nextSkill, okState, typedGrade, grade, save, liveStreak, markActive, finishRun, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, buildReview, buildLesson, altType, submit, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx, dlgTf, plain, enOverlap, numVal, picOpts, picClash, PIC_CLASH, wordRank, examplesFor, learnedWords, dueWords, roundPool, buildRound, startRound, renderRoute, buildTest, startTest, PHRASEBOOK, phraseItems, famList, famText, famFile, partQueue, partRoles, partClash, itemForIg, startRush, beginRush, rushPool, rushQuestion, rushScore, answerRush, okListenType });
   renderRoute();
 })();
