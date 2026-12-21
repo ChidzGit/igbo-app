@@ -2788,16 +2788,18 @@
   }
 
   const WORD_PAGE = 60;
-  let wordFilter = "all", wordQuery = "", wordShown = WORD_PAGE;
+  let wordFilter = null, wordQuery = "", wordShown = WORD_PAGE; // wordFilter null: no chip tapped yet
   function viewWords() {
     const learnedSet = new Set(learnedWords().map((x) => x.it._key));
     const rows = [];
     C.sections.filter((sec) => !sec.reference).forEach((sec) => sec.lessons.forEach((les) => les.items.concat((les._sent || []).filter((it) => learnedSet.has(it._key))).forEach((it) => rows.push({ it, sec, les }))));
+    // Until a chip is tapped: Learned once there is something in it, but a search covers every word.
+    const active = () => wordFilter || (!wordQuery.trim() && rows.some(({ it }) => learnedSet.has(it._key)) ? "learned" : "all");
     const matches = () => {
-      const list = rows.filter(({ it }) => {
-        if (wordFilter === "learned") return learnedSet.has(it._key);
-        if (wordFilter === "weak") return learnedSet.has(it._key) && (S.words[it._key]?.s ?? 0) <= 2;
-        return wordFilter !== "unsure" || !!it.unsure;
+      const f = active(), list = rows.filter(({ it }) => {
+        if (f === "learned") return learnedSet.has(it._key);
+        if (f === "weak") return learnedSet.has(it._key) && (S.words[it._key]?.s ?? 0) <= 2;
+        return f !== "unsure" || !!it.unsure;
       });
       if (!wordQuery.trim()) return list;
       const rank = wordRank(wordQuery);
@@ -2806,17 +2808,16 @@
     const nLearned = rows.filter(({ it }) => learnedSet.has(it._key)).length;
     const nWeak = rows.filter(({ it, les }) => learnedSet.has(it._key) && (S.words[it._key]?.s ?? 0) <= 2).length;
     const nUnsure = rows.filter(({ it }) => it.unsure).length;
-    const chip = (id, label) => `<button class="mi-chip text-caption" aria-pressed="${wordFilter === id}" data-f="${id}">${label}</button>`;
+    const chip = (id, label) => `<button class="mi-chip text-caption" aria-pressed="${active() === id}" data-f="${id}">${label}</button>`;
     app.innerHTML = `<h1 class="text-title">Words</h1>
       <button class="mi-link text-button" data-route="phrasebook">${ICON.chat}Phrasebook: what to say with family</button>
       <div class="mi-stat-tiles">
         <div class="mi-stat-tile mi-stat-tile--acc"><b class="text-heading">${nLearned}</b><span class="text-caption mi-muted">Learned</span></div>
         <div class="mi-stat-tile"><b class="text-heading">${nWeak}</b><span class="text-caption mi-muted">Weak</span></div>
-        <div class="mi-stat-tile mi-stat-tile--flag"><b class="text-heading">${nUnsure}</b><span class="text-caption mi-muted">⚑ Being checked</span></div>
       </div>
       <div class="mi-words-tools">
         <div class="mi-search-wrap">${ICON.search}<input class="mi-search mi-ig text-body" type="search" id="q" placeholder="Search Igbo or English…" aria-label="Search words" value="${esc(wordQuery)}" autocomplete="off" spellcheck="false"></div>
-        <div class="mi-chips" role="group" aria-label="Filter words">${chip("all", "All")}${chip("learned", "Learned")}${chip("weak", "Weak")}${chip("unsure", "⚑ Being checked")}</div>
+        <div class="mi-chips" role="group" aria-label="Filter words">${chip("all", "All")}${chip("learned", "Learned")}${chip("weak", "Weak")}${chip("unsure", `⚑ Being checked (${nUnsure})`)}</div>
         <p class="text-caption mi-muted" id="word-count" role="status"></p>
       </div>
       <div class="mi-card mi-card--rows" id="word-list"></div>`;
@@ -2824,9 +2825,10 @@
     const rowHtml = ({ it, sec }) => wordRow(it, `${it.en} · ${sec.title}`, S.words[it._key]?.s ?? 0, true);
     // Only the list and count are redrawn, so the search box keeps its focus and cursor.
     const draw = () => {
+      app.querySelectorAll(".mi-chip").forEach((b) => b.setAttribute("aria-pressed", b.dataset.f === active()));
       const found = matches(), more = found.length - wordShown;
       document.getElementById("word-count").textContent = `${found.length} items · green speaker plays a native speaker here, grey opens Nkọwa okwu`;
-      const none = wordQuery.trim() ? `No word matches “${wordQuery.trim()}”${wordFilter === "all" ? "" : " in this filter"}.` : "Nothing here yet.";
+      const none = wordQuery.trim() ? `No word matches “${wordQuery.trim()}”${active() === "all" ? "" : " in this filter"}.` : "Nothing here yet.";
       box.innerHTML = found.slice(0, wordShown).map(rowHtml).join("") + (more > 0 ? `<button type="button" class="mi-btn mi-btn--secondary mi-btn--block text-button mi-mt-2" id="word-more">Show more (${more} left)</button>` : "") || `<p class="text-body mi-muted">${esc(none)}</p>`;
     };
     draw();
