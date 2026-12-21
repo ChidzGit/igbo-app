@@ -477,6 +477,9 @@
     }
     return out;
   }
+  // In Meet, wrong options are things the learner has been shown; others only fill the gap. Outside Meet nothing counts as met, so the pick is unchanged.
+  const metInMeet = (of) => new Set(R?.level === "meet" ? Object.keys(S.words).flatMap((k) => itemIndex[k] ? of(itemIndex[k].item) : []) : []);
+  function pickMet(list, n, isMet) { const out = pickRanked(list.filter(isMet), n); return out.concat(pickRanked(list.filter((x) => !isMet(x)), n - out.length)); }
   function distract(item, field, n) {
     // Never offer a distractor that shares the Igbo OR English text with the answer
     // (e.g. "Ọ dị mma" appears in two lessons with slightly different glosses), nor one
@@ -504,17 +507,19 @@
       if (num !== null && pn !== null) s += 3 / (1 + Math.abs(Math.log((pn + 1) / (num + 1))) * 3); // neighbouring numbers
       scored.push({ p, s: s + Math.random() * 0.8 });
     }
-    scored.sort((a, b) => b.s - a.s);
+    const met = metInMeet((p) => [p._key]), isMet = (p) => met.has(p._key);
+    scored.sort((a, b) => isMet(b.p) - isMet(a.p) || b.s - a.s);
     const top = [], seen = new Set([shown(item[field])]);
     for (const { p } of scored) { const k = shown(p[field]); if (seen.has(k)) continue; seen.add(k); top.push(p); if (top.length >= Math.max(6, n)) break; }
-    return pickRanked(top, n);
+    return pickMet(top, n, isMet);
   }
   // Listening decoys: taught items that sound clearly different (never a near-copy of the answer or a second right answer).
   function listenDecoys(it, n) {
     const at = posOf(it._ctx.les), a = plain(it.ig).replace(/ /g, ""), wc = wordCount(it.ig);
     const c = ALL_ITEMS().filter((p) => p !== it && notLetters(p) && p._ctx.les.items.includes(p) && !p.ig.includes("…") && posOf(p._ctx.les) <= at && Math.abs(wordCount(p.ig) - wc) <= 1
       && plain(p.ig) !== plain(it.ig) && !enOverlap(it, p) && editSim(a, plain(p.ig).replace(/ /g, "")) < 0.6);
-    return pickRanked(shuffle(c).sort((x, y) => (y._ctx.sec === it._ctx.sec) - (x._ctx.sec === it._ctx.sec)), n);
+    const met = metInMeet((p) => [p._key]);
+    return pickMet(shuffle(c).sort((x, y) => (y._ctx.sec === it._ctx.sec) - (x._ctx.sec === it._ctx.sec)), n, (p) => met.has(p._key));
   }
   // Word-bank decoys: real tokens from the curriculum that look like the sentence's own words.
   const tokenCtx = (() => {
@@ -544,10 +549,11 @@
       if (c.les.has(ctx.les)) best += 2; else if (c.sec.has(ctx.sec)) best += 1;
       scored.push({ t, s: best + Math.random() * 0.8 });
     }
-    scored.sort((a, b) => b.s - a.s);
+    const met = metInMeet((p) => p.ig.split(/\s+/).map(cleanTok)), isMet = (t) => met.has(t);
+    scored.sort((a, b) => isMet(b.t) - isMet(a.t) || b.s - a.s);
     const top = [], seen = new Set();
     for (const { t } of scored) { const k = plain(t); if (seen.has(k)) continue; seen.add(k); top.push(t); if (top.length >= 6) break; }
-    return pickRanked(top, n);
+    return pickMet(top, n, isMet);
   }
   if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) window.__mmutaDebug = { distract, bankDecoys, items: ALL_ITEMS, get R() { return R; }, get S() { return S; }, buildLevel: (id, k) => { const x = findLesson(id); return buildLevel(x.sec, x.les, k); }, findLesson, startLevel: (id, k) => startLevel(findLesson(id), k), listenDecoys };
   function mk(type, item, sec, les) { return { type, item, lesson: les, letters: les.type === "letters" }; }
@@ -763,9 +769,9 @@
   let enWordPool = null;
   function enDecoys(it, toks, n) {
     if (!enWordPool) { enWordPool = new Map(); ALL_ITEMS().filter(notLetters).forEach((p) => enToks(p).forEach((w) => { if (!EN_WORD.test(w) || w.length < 2) return; if (!enWordPool.has(w)) enWordPool.set(w, new Set()); enWordPool.get(w).add(p._ctx.sec); })); }
-    const own = new Set(toks), same = [], other = [];
-    for (const [w, secs] of enWordPool) { if (own.has(w)) continue; (secs.has(it._ctx.sec) ? same : other).push(w); }
-    return shuffle(same).slice(0, n).concat(shuffle(other)).slice(0, n);
+    const own = new Set(toks), met = metInMeet(enToks), known = [], same = [], other = [];
+    for (const [w, secs] of enWordPool) { if (own.has(w)) continue; (met.has(w) ? known : secs.has(it._ctx.sec) ? same : other).push(w); }
+    return shuffle(known).concat(shuffle(same)).slice(0, n).concat(shuffle(other)).slice(0, n);
   }
   // NEW PATTERN: three sentences of the same lesson that share their first two or last two words.
   // Two become examples, the third is the blank. Returns null when the lesson has no such trio (then no pattern exercise).
@@ -872,11 +878,11 @@
   const PIC_CLASH = [["onye", "nwoke", "nwaanyị", "nwa", "nwa nwoke", "nwa nwaanyị"], ["nwa", "nwa nwoke", "nwa nwaanyị"], ["anụ", "ọkụkọ", "azụ"],
     ["nri", "mmiri", "ji", "ofe", "osikapa", "anụ", "azụ", "ọkụkọ", "achịcha", "ose", "nnu", "mmanụ", "oroma", "ugu"]];
   const picClash = (a, b) => PIC_CLASH.some(([w, ...l]) => (a.ig === w && l.includes(b.ig)) || (b.ig === w && l.includes(a.ig)));
-  // 3 or 4 pictures, the answer's own unit first, no two where one also fits the other's word (broad words go last); null when there are too few.
-  function picOpts(it) {
+  // 3 or 4 pictures, words already shown first (keys in met), then the answer's own unit, no two where one also fits the other's word (broad words go last); null when there are too few.
+  function picOpts(it, met) {
     const out = [it];
     const broad = (p) => PIC_CLASH.some(([w]) => w === p.ig);
-    shuffle(ALL_ITEMS().filter((p) => p.img && p !== it && !enOverlap(it, p))).sort((a, b) => (b._ctx.sec === it._ctx.sec) - (a._ctx.sec === it._ctx.sec) || broad(a) - broad(b))
+    shuffle(ALL_ITEMS().filter((p) => p.img && p !== it && !enOverlap(it, p))).sort((a, b) => (met ? met.has(b._key) - met.has(a._key) : 0) || (b._ctx.sec === it._ctx.sec) - (a._ctx.sec === it._ctx.sec) || broad(a) - broad(b))
       .forEach((p) => { if (out.length < 4 && !out.some((o) => picClash(o, p))) out.push(p); });
     return out.length >= 3 ? shuffle(out) : null;
   }
@@ -959,21 +965,21 @@
   }
   // Aim for sentences, with those the learner is ready for: swap repeated single words for them. No minimum: without any, the level stays with words.
   function addSentences(body, hard, key, pool, lv) {
-    const need = key === "recap" ? 4 : key === "meet" || key === "build" ? 2 : 0;
+    const need = key === "recap" ? 4 : key === "build" ? 2 : 0; // Meet keeps to the lesson's own words
     const all = () => body.concat(hard).filter((e) => !isCard(e)), count = () => all().filter(isSentEx).length;
     // Sentence-led: aim for 50% in Build, 60% in Recap.
     const share = key === "recap" ? 0.6 : key === "build" ? 0.5 : 0, goal = () => Math.max(need, Math.ceil(share * all().length));
-    const prefs = key === "recap" ? ["type", "bank", "fill-blank"] : key === "build" ? ["bank", "fill-blank", "type"] : ["bank", "fill-blank", "mc-ig2en"];
+    const prefs = key === "recap" ? ["type", "bank", "fill-blank"] : ["bank", "fill-blank", "type"];
     const single = (e) => e.item && !e.first && !e.prev && !isSentEx(e) && !["intro", "speak", "match", "listen-type"].includes(e.type) && wordCount(e.item.ig) < 3;
     let added = 0;
     for (const it of pool) {
       if (!need || count() >= goal()) return;
       if (all().some((e) => e.item === it && !e.first)) continue; // a sentence at most once per level, after its first question
       const o = lv.opts(it);
-      const types = (key !== "meet" && added % 2 && okListenTap(it) && lv.can(it) ? ["listen-tap"] : []).concat(prefs, "mc-ig2en").filter((t) => t.startsWith("mc") || o[t] || t === "listen-tap");
+      const types = (added % 2 && okListenTap(it) && lv.can(it) ? ["listen-tap"] : []).concat(prefs, "mc-ig2en").filter((t) => t.startsWith("mc") || o[t] || t === "listen-tap");
       // a single-word HARD item (its word still has a question) becomes a typed/bank sentence first: Duolingo's hard exercises are sentences
       const h = hard.findIndex((e) => !isSentEx(e) && spare(body, e));
-      if (h >= 0 && (o.type || o.bank)) { hard[h] = mk(o.type && key !== "meet" ? "type" : "bank", it, it._ctx.sec, it._ctx.les); hard[h].hard = true; added++; continue; }
+      if (h >= 0 && (o.type || o.bank)) { hard[h] = mk(o.type ? "type" : "bank", it, it._ctx.sec, it._ctx.les); hard[h].hard = true; added++; continue; }
       const ex = mk(types[0], it, it._ctx.sec, it._ctx.les), v = body.findIndex((e) => single(e) && spare(body, e)); // every word keeps a question
       if (v >= 0) body[v] = ex; else if (body.length < lv.room) body.push(ex); else continue;
       added++;
@@ -1004,7 +1010,7 @@
   }
   function buildLevel(sec, les, key) {
     const keys = levelsFor(les), idx = Math.max(0, keys.indexOf(key)), g = groupsFor(les), items = les.items;
-    const single = keys.length === 1;
+    const single = keys.length === 1, meet = key === "meet"; // Meet: no typing, no sentences from outside the lesson
     const newGroup = single ? items : idx === 0 ? g.A : idx === 1 ? g.B : [];
     let focus = idx === 0 ? (single ? items : g.A) : items;
     const rec = S.levels[les.id] || {};
@@ -1031,8 +1037,8 @@
     const cards = new Set(fresh.filter((it) => isNew(it) || (isSent(it) && !now.shown.has(it._key) && !end.usable(it)))); // new items, and sentences met elsewhere that hold words never shown
     fresh.forEach(end.meet);
     const carry = missed.filter((it) => les.items.includes(it) || end.usable(it)).slice(0, 3); // a missed extra sentence waits in rec.carry until its words are shown
-    const pool = sentencePool(sec, les, focus, end.usable);
-    const can = (it) => end.fits("bank", it, les), opts = (it) => can(it) ? typeOpts(it, end) : {};
+    const pool = meet ? [] : sentencePool(sec, les, focus, end.usable);
+    const can = (it) => end.fits("bank", it, les), opts = (it) => can(it) ? { ...typeOpts(it, end), ...(meet && { type: false }) } : {};
     const used = new Map(), norm = [];
     let flip = Math.random() < 0.5; const choices = () => (flip = !flip) ? ["mc-ig2en", "mc-en2ig"] : ["mc-en2ig", "mc-ig2en"]; // recognition takes turns
     const take = (it, prefs) => { const o = opts(it), u = used.get(it) || new Set(); const c = can(it) ? prefs.filter((t) => t.startsWith("mc") || o[t]) : choices(); const t = c.find((x) => !u.has(x)) || c[0] || "mc-en2ig"; u.add(t); used.set(it, u); return mkx(t, it); };
@@ -1052,7 +1058,7 @@
     } else { // recap: typed / gap-fill / bank only, no matching
       pass(freshFirst, [["type", "bank"], ["bank", "type"], ["fill-blank", "type"]]); pass(shuffle(focus), [["bank", "type"], ["type", "fill-blank"], ["fill-blank", "bank"]]);
     }
-    // HARD: en->ig. Meet/Practise: sentence bank (else typing); later levels: typing (else bank). Items the learner can build go first.
+    // HARD: en->ig. Meet: sentence bank (else choose). Practise: sentence bank (else typing); later levels: typing (else bank). Items the learner can build go first.
     const nHard = key === "meet" || key === "practise" || key === "build" ? 2 : 3, early = key === "meet" || key === "practise";
     const hard = [];
     for (const it of shuffle(focus).sort((a, b) => can(b) - can(a)).slice(0, nHard)) {
@@ -1074,7 +1080,7 @@
       if (e.type === "match") return e.items.every((it) => now.shown.has(it._key));
       return gate.ready(e) && (e.first || (!gate.open.has(e.item) && (!les.items.includes(e.item) || now.shown.has(e.item._key)))) && now.fits(e.type, e.item, les) && cardsInRow() + helpersFor(e).length <= 2;
     };
-    const tooSoon = (it) => [...BUILDS].filter((t) => !now.fits(t, it, les, []));
+    const tooSoon = (it) => [...BUILDS].filter((t) => (meet && t === "type") || !now.fits(t, it, les, []));
     const place = (e) => {
       if (!e.item) { past.push(e); return [e]; }
       e.no = tooSoon(e.item); vary(e, past);
@@ -1082,6 +1088,7 @@
       helpers.forEach((h) => now.helpers.add(h));
       gate.place(e);
       e.no = tooSoon(e.item); // a mistake on it does not come back as these
+      if (meet && e.pics) e.pics = picOpts(e.item, now.shown) || e.pics;
       now.meet(e.item);
       const add = [...helpers.map((h) => mkx("intro", h)), e];
       past.push(...add);
@@ -1175,6 +1182,8 @@
     }
     document.body.classList.remove("results");
     R = Object.assign({ i: 0, correct: 0, wrong: 0, answered: 0, failed: [], reviewDone: false, carryOk: new Set(), start: Date.now(), firstTry: {}, missed: new Map(), maxPct: 0 }, opts);
+    const q1 = R.queue.find((e) => e.type !== "card" && !isCard(e));
+    if (q1?.type === "speak") q1.type = altType({ ...q1, no: [...BUILDS] }); // nobody starts by speaking: recognise it first
     R.right = new Set(Object.keys(S.words).filter((k) => S.words[k].s >= 1)); // right before this run
     document.body.classList.add("in-lesson");
     renderStep();
@@ -1192,11 +1201,13 @@
   }
   // Never goes backwards when a mistake is re-queued and the total grows.
   function progressPct() { R.maxPct = Math.max(R.maxPct || 0, Math.round((R.i / R.queue.length) * 100)); return R.maxPct; }
-  // "n/N" over the planned exercises only (cards and review items are not counted), plus "+k" while in the review items.
+  const MEET_REASKS = 3; // mistakes add at most this many questions to Meet; every miss is still carried to the next level
+  const endReview = () => !R.reviewDone && R.mode !== "daily" && R.mode !== "dialogue" && R.level !== "meet" ? R.failed.slice(0, 3) : [];
+  // "n/N" over every question still to come, re-asked mistakes included (cards are not counted).
   function countText() {
-    let base = 0, pos = 0, ext = 0;
-    R.queue.forEach((q, k) => { if (q.type === "card" || isCard(q) || q.noCount) return; if (q.extra) { if (k <= R.i) ext++; } else { base++; if (k <= R.i) pos++; } });
-    return Math.max(1, pos) + "/" + base + (ext ? " +" + ext : "");
+    let pos = 0, all = endReview().length;
+    R.queue.forEach((q, k) => { if (q.type === "card" || isCard(q) || q.noCount) return; all++; if (k <= R.i) pos++; });
+    return Math.max(1, pos) + "/" + all;
   }
   const letterHintHtml = (it) => `<span class="text-gloss">${esc(String(it.en).replace(/^[a-z]+ '[^']*' — /, ""))}</span>`;
   function showLetterHint(ex) {
@@ -1214,11 +1225,12 @@
     R.stopMic?.();
     R.stopMic = null;
     let ex = R.queue[R.i];
-    if (!ex && !R.reviewDone && R.mode !== "daily" && R.mode !== "dialogue" && R.failed.length) {
+    const again = ex ? [] : endReview();
+    if (again.length) {
       // "Let's review what you missed!" then the failed exercises again as PREVIOUS MISTAKE (max 3).
       R.reviewDone = true;
       R.queue.push({ type: "card", text: "Let's review what you missed!" });
-      R.failed.slice(0, 3).forEach((f) => R.queue.push(Object.assign({}, f, { reviewEx: true, extra: true, answeredOnce: false, hard: false })));
+      again.forEach((f) => R.queue.push(Object.assign({}, f, { reviewEx: true, extra: true, answeredOnce: false, hard: false })));
       ex = R.queue[R.i];
     }
     if (!ex) return finishRun();
@@ -1299,15 +1311,15 @@
       const tokens = it.ig.split(/\s+/).map(cleanTok).filter(Boolean); // lower-case, no final punctuation: no capital giveaway
       body = bankMarkup({ head }, INSTR.bank, enPromptHtml(it.en), tokens, bankDecoys(it, tokens, Math.max(0, Math.min(2, 8 - tokens.length))), " mi-ig"); // 3-8 tiles, 1-2 decoys
     } else if (ex.type === "speak") {
-      const it = ex.item;
-      body = `${head(INSTR.speak)}
+      const it = ex.item, one = wordCount(it.ig) === 1;
+      body = `${head(one ? "Speak this word" : INSTR.speak)}
         <div class="mi-card mi-intro">
           <div class="mi-intro-word"><span class="mi-ig text-word">${tapHtml(it)}</span>${listen(it)}</div>
           <p class="mi-intro-gloss text-gloss mi-muted">${esc(it.en)}${flag(it)}</p>
           <p class="mi-hint text-caption mi-muted mi-mt-3">Hear a native speaker first, then record yourself.</p>
         </div>
         <div class="mi-speak-area"><button class="mi-mic" id="mic" aria-label="Record">${ICON.mic}</button>
-          <p class="text-caption mi-muted" id="mic-status" role="status">Tap the mic, say the phrase, tap again to stop.</p></div>
+          <p class="text-caption mi-muted" id="mic-status" role="status">Tap the mic, say the ${one ? "word" : "phrase"}, tap again to stop.</p></div>
         <div class="mi-speak-result" id="speak-result"></div>`;
       foot = `<button class="mi-btn mi-btn--secondary mi-btn--block text-button" id="skip-speak">Can't speak now</button><p class="text-caption mi-muted mi-center">Skips speaking for the rest of this lesson. It doesn't affect your score.</p>`;
     } else if (ex.type === "match") {
@@ -1558,8 +1570,8 @@
     if (ok) R.correct++; else R.wrong++;
     if (ok && ex.prev) R.carryOk.add(ex.item._key);
     // Mistakes (not in the daily test or a unit test, which are scored once): re-asked 4-6 exercises later as a DIFFERENT type,
-    // then again at the end of the level as PREVIOUS MISTAKE (see renderStep), and carried to the next level.
-    if (!ok && R.mode !== "daily" && R.mode !== "test" && R.mode !== "dialogue" && firstAttempt && !ex.reviewEx && !ex.extra) {
+    // then again at the end of the level as PREVIOUS MISTAKE (see renderStep), and carried to the next level. Meet: a few re-asks and no end round.
+    if (!ok && R.mode !== "daily" && R.mode !== "test" && R.mode !== "dialogue" && firstAttempt && !ex.reviewEx && !ex.extra && !(R.level === "meet" && R.queue.filter((q) => q.reask).length >= MEET_REASKS)) {
       if (!R.failed.some((f) => f.item === ex.item)) R.failed.push(ex);
       const at = Math.min(R.queue.length, R.i + 1 + 4 + Math.floor(Math.random() * 3));
       R.queue.splice(at, 0, { type: oneKind() ? ex.type : altType(ex), item: ex.item, lesson: ex.lesson, letters: ex.letters, no: ex.no, reask: true, extra: true });
@@ -3369,6 +3381,6 @@
     if (!document.hidden && syncFromStorage()) onExternalSync();
   });
   window.addEventListener("pagehide", interruptListen);
-  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { tapHtml, meaningHtml, learnedItems, listenPool, planListen, startListen, listenAct, leaveRun, playClip, stopAudio, units, nextSkill, okState, typedGrade, grade, save, liveStreak, markActive, finishRun, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, buildReview, buildLesson, altType, submit, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx, dlgTf, plain, enOverlap, numVal, picOpts, picClash, PIC_CLASH, wordRank, examplesFor, learnedWords, dueWords, roundPool, buildRound, startRound, renderRoute, buildTest, startTest, PHRASEBOOK, phraseItems, famList, famText, famFile, partQueue, partRoles, partClash, itemForIg, startRush, beginRush, rushPool, rushQuestion, rushScore, answerRush, okListenType });
+  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { tapHtml, meaningHtml, learnedItems, listenPool, planListen, startListen, listenAct, leaveRun, playClip, stopAudio, units, nextSkill, okState, typedGrade, grade, save, liveStreak, markActive, finishRun, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, buildReview, buildLesson, altType, submit, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx, dlgTf, plain, enOverlap, numVal, picOpts, picClash, PIC_CLASH, wordRank, examplesFor, learnedWords, dueWords, roundPool, buildRound, startRound, renderRoute, buildTest, startTest, PHRASEBOOK, phraseItems, famList, famText, famFile, partQueue, partRoles, partClash, itemForIg, startRush, beginRush, rushPool, rushQuestion, rushScore, answerRush, okListenType, startRun, renderStep });
   renderRoute();
 })();
