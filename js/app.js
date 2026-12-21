@@ -1509,6 +1509,10 @@
     if (!family && !practice) document.getElementById("skip-speak").onclick = () => {
       if (R.round === "speak" && !R.answered) return backTo(); // nothing done yet, so no results
       // Like Duolingo: skip speaking for the rest of this session.
+      if (R.mode === "daily") { // the test keeps its length, so swap instead of dropping
+        R.queue.forEach((q, k) => { if (k >= R.i && q.type === "speak") q.type = "mc-ig2en"; });
+        return renderStep();
+      }
       R.queue = R.queue.filter((q, k) => k <= R.i || q.type !== "speak");
       R.i++; renderStep();
     };
