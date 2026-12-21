@@ -1107,3 +1107,50 @@ body:has(.mi-pop) { overflow: hidden; }
 .mi-show-ig { margin: 0; font-size: clamp(40px, 13vw, 88px); line-height: 1.25; font-weight: 700; }
 .mi-show .mi-phrase-act { justify-content: center; }
 .mi-show .mi-phrase-act .mi-btn { max-width: 240px; }
+
+/* ---------- Word rush ---------- */
+.rush { height: 100svh; min-height: 420px; display: flex; flex-direction: column; padding-top: env(safe-area-inset-top); }
+.rush-sky { position: relative; flex: 1; min-height: 0; display: grid; place-items: center; overflow: hidden; color: #fff; text-align: center; background: linear-gradient(#101528b0,#10152899 60%,#101528d9), url(../img/town.webp) 5% 32% / cover; }
+/* The town lights up with the combo. */
+.rush-sky::before { content: ""; position: absolute; inset: 0; opacity: 0; background: radial-gradient(ellipse at 50% 100%,#ffb430cc,#ff8a3c59 45%,transparent 75%); transition: opacity var(--dur-base) var(--ease-out); }
+.rush[data-mult="2"] .rush-sky::before { opacity: .35; }
+.rush[data-mult="3"] .rush-sky::before { opacity: .65; }
+.rush[data-mult="4"] .rush-sky::before { opacity: 1; }
+.rush-word { position: relative; padding: 48px 16px 16px; text-shadow: 0 2px 10px #101528; }
+.rush-word [lang] { display: block; font: 800 clamp(38px,12vw,64px)/1.35 var(--font-body); overflow-wrap: anywhere; animation: rush-in var(--dur-fast) var(--ease-out); }
+.rush-combo { position: absolute; z-index: 1; top: 14px; inset-inline: 0; margin: 0; min-height: 40px; display: flex; justify-content: center; align-items: center; gap: 10px; font-size: 17px; text-shadow: 0 1px 6px #101528; }
+.rush-mult { padding: 0 12px; border-radius: 6px; background: var(--gold); color: #131a2d; font: italic 900 26px/38px var(--display); text-shadow: none; animation: rush-pop var(--dur-fast) var(--ease-out); }
+.rush .heading p { margin: 0; }
+.rush-score { flex: 1; position: relative; font: italic 900 28px/1 var(--display); }
+#rush-pop i { position: absolute; margin-left: 10px; color: var(--ochre-ink); font-size: 20px; opacity: 0; animation: rush-rise 600ms var(--ease-out); }
+.rush-left { min-width: 2.2ch; text-align: right; font: 800 24px/1 var(--mono); }
+.rush-bar { height: 6px; background: var(--line); }
+.rush-bar i { display: block; height: 100%; background: var(--gold); transform-origin: left; transition: transform 100ms linear; }
+.rush-opts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 16px 16px calc(24px + env(safe-area-inset-bottom)); }
+.rush-opts .mi-choice { min-height: 132px; flex-direction: column; justify-content: center; text-align: center; font-size: 19px; font-weight: 700; touch-action: manipulation; }
+.rush-opts .mi-choice-text { flex: none; width: 100%; }
+.rush-opts .mi-pic { max-width: min(100%,30svh); }
+.rush-copy { padding: 22px 20px; text-align: center; }
+.rush-copy h2 { font: italic 900 38px/1.2 var(--display); margin: 0 0 8px; }
+.rush-copy p { max-width: 350px; margin: 8px auto 0; font-size: 17px; line-height: 1.5; }
+.rush-copy .rush-keys { color: var(--ink-muted); font-size: 15px; }
+@media (hover: none) { .rush-keys { display: none; } }
+.rush footer { display: grid; gap: 12px; padding: 0 20px calc(28px + env(safe-area-inset-bottom)); }
+.rush-total { margin: 0; font: italic 900 60px/1.1 var(--display); color: var(--ochre-ink); }
+.rush-end.is-best .win { color: #fff; background: linear-gradient(#10152880,#101528b3 70%,var(--surface)), url(../img/town.webp) 5% 32% / cover; padding-bottom: 48px; }
+.rush-end.is-best .win small, .rush-end.is-best .rush-total { color: var(--gold); }
+.rush-end.is-best .medal { animation: rush-pop 400ms var(--ease-out); }
+@keyframes rush-in { from { transform: translateX(18px); opacity: 0; } }
+@keyframes rush-pop { from { transform: scale(1.5); opacity: 0; } }
+@keyframes rush-rise { from { opacity: 1; } to { transform: translateY(-16px); opacity: 0; } }
+@media (orientation: landscape) and (max-height: 540px) {
+  .rush { min-height: 0; }
+  .rush .heading { min-height: 46px; }
+  .rush-word { padding: 30px 16px 4px; }
+  .rush-word [lang] { font-size: 34px; }
+  .rush-combo { top: 0; }
+  .rush-opts { padding-block: 8px; }
+  .rush-opts .mi-choice { min-height: 80px; padding-block: 4px; }
+  .rush-copy { padding-block: 6px; }
+  .rush footer { padding-bottom: 8px; gap: 4px; }
+}

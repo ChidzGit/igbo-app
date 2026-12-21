@@ -198,7 +198,8 @@
       && each(d.levels, (l) => o(l) && o(l.r) && (l.carry === undefined || Array.isArray(l.carry)))
       && each(d.daily, (x) => o(x) && n(x.score) && n(x.total)) && each(d.xpByDay, n)
       && each(d.family, (a) => o(a) && ["yes", "diff", "unsure"].includes(a.v) && (a.alt === undefined || (typeof a.alt === "string" && a.alt.length <= 200)) && (a.date === undefined || /^\d{4}-\d\d-\d\d$/.test(a.date)))
-      && Object.keys(d.family || {}).every((k) => k.length <= 200) && each(d.familyAt, (k) => typeof k === "string" && k.length <= 200);
+      && Object.keys(d.family || {}).every((k) => k.length <= 200) && each(d.familyAt, (k) => typeof k === "string" && k.length <= 200)
+      && (d.rush === undefined || (o(d.rush) && ["best", "calm", "xp"].every((k) => d.rush[k] === undefined || (n(d.rush[k]) && d.rush[k] >= 0)) && (d.rush.day === undefined || typeof d.rush.day === "string"))); // Word rush: best scores with and without the timer, and the XP it gave on one day
   }
   function parseState(raw) {
     if (!raw) return null;
@@ -1175,6 +1176,8 @@
     if (R?.mode === "listen") {
       if (LISTEN_STEPS[R.phase]) { holdListen("paused"); return false; } // Back pauses first, then leaves
       endListen();
+    } else if (R?.mode === "rush") {
+      if (R.phase === "play") { pauseRush(); return false; } // the same: Back pauses first
     } else if (R && (R.i > 0 || R.state.answered) && !confirm(R.mode === "test" ? "Leave the test? Your lessons stay as they are." : "Quit? Your progress in this lesson will be lost.")) return false;
     R?.stopMic?.();
     R = null;
@@ -1200,6 +1203,7 @@
 
   function renderStep() {
     if (R.mode === "listen") return openListen();
+    if (R.mode === "rush") return openRush();
     R.stopMic?.();
     R.stopMic = null;
     let ex = R.queue[R.i];
@@ -2397,6 +2401,7 @@
   }
   function holdListen(phase) { endListen(); showListen(phase); }
   function interruptListen() {
+    if (R?.mode === "rush") return pauseRush();
     if (R?.mode !== "listen") return;
     if (LISTEN_STEPS[R.phase]) holdListen("interrupted"); else stopAudio();
   }
@@ -2492,6 +2497,7 @@
       const why = kind === "speak" && !S.speakOn ? "Speaking is off in More" : kind === "speak" && !canRecord() ? "This browser can't record" : roundPool(kind).length < ROUND_MIN ? `Needs ${ROUND_MIN} ${needs}` : "";
       return `<button class="mi-btn mi-btn--secondary text-button" data-round="${kind}"${why ? " disabled" : ""}><span>${label}${why ? ` <small class="text-caption">${why}</small>` : ""}</span></button>`;
     }).join("");
+    const rushShort = RUSH.need - rushPool().length;
     app.innerHTML = `<h1 class="text-title">Daily test</h1>
       <div class="mi-card"><p class="text-body">Up to ${DAILY_LEN} questions picked from words you've learned. Words you get wrong come back sooner; words you know well come back less often (spaced repetition).</p>
       <p class="text-caption mi-muted">${learnedN} words learned · ${due} due for review today</p>
@@ -2500,13 +2506,188 @@
       ${any ? "" : `<p class="text-caption mi-muted mi-mt-2">Complete your first lesson to unlock the daily test.</p>`}</div>
       <div class="mi-card"><h2 class="text-heading">Practise your way</h2><p class="text-caption mi-muted">Up to ${DAILY_LEN} words, most overdue first. Your daily score stays the same.</p>
       <div class="mi-rounds">${rounds}</div></div>
+      <div class="mi-card"><h2 class="text-heading">Word rush</h2><p class="text-caption mi-muted">${rushShort > 0 ? `Learn ${rushShort} more short ${rushShort === 1 ? "word" : "words"} to unlock this 60-second game.` : "60 seconds, two answers. Get words right in a row to multiply your score."}${S.rush?.best ? ` Best: ${S.rush.best}.` : ""}</p>
+      <button class="mi-btn mi-btn--secondary mi-btn--block text-button" id="rush" ${rushShort > 0 ? "disabled" : ""}>Play</button></div>
       <div class="mi-card"><h2 class="text-heading">${ICON.flame.replace('class="mi-icon"', 'class="mi-icon mi-icon--streak"')}${liveStreak()}-day streak</h2>${weekRow()}</div>
       <div class="mi-card"><h2 class="text-heading">Practise weak words</h2><p class="text-caption mi-muted">A short round on the words you miss most.</p>
       <button class="mi-btn mi-btn--secondary mi-btn--block text-button" id="weak" ${any ? "" : "disabled"}>Practise</button></div>
       <div class="mi-card"><h2 class="text-heading">Last 14 tests</h2>${hist.length ? barChart(hist.map(([d, v]) => ({ pct: (v.score / (v.total || 1)) * 100, title: `${d}: ${v.score}/${v.total}`, tick: d.slice(8) })), "Daily test scores, last 14 tests") : `<p class="text-body mi-muted">No tests yet.</p>`}</div>`;
     document.getElementById("go").onclick = startDaily;
     app.querySelectorAll("[data-round]").forEach((b) => b.onclick = () => startRound(b.dataset.round));
+    document.getElementById("rush").onclick = startRush;
     document.getElementById("weak").onclick = () => { const q = buildReview(8, true); startRun({ mode: "practice", queue: q.length ? q : buildReview(8) }); };
+  }
+
+  /* ───────────── Word rush: a 60-second arcade round on learned words ─────────────
+     Picking one of two is weak evidence, so nothing here calls grade(): a miss only makes the word due today. */
+  const RUSH = { secs: 60, bonus: 1, bonusMax: 30, words: 20, need: 8, flash: 160, settle: 120, miss: 1100, missCalm: 2600, back: 4, tick: 100, xpRound: 10, xpDay: 20 };
+  const rushMult = (combo) => combo >= 12 ? 4 : combo >= 8 ? 3 : combo >= 4 ? 2 : 1;
+  let rushTimer = null, rushCalm = false; // calm: no timer, a fixed number of words
+  // Short learned words. Not letters or gaps, nor a word whose English holds the Igbo.
+  const rushPool = () => learnedItems().map(({ it }) => it).filter((it) => notLetters(it) && !it.ig.includes("…") && wordCount(it.ig) <= 3 && it.en.length <= 40 && !inWords(plain(it.en), plain(it.ig)));
+  // Two pictures when the word has one (shown beside the word, its picture would give the answer away), otherwise two meanings. The wrong one is a learned word where possible.
+  function rushQuestion(it, known) {
+    const pics = it.img && picOpts(it), near = (pics || distract(it, "en", 6)).filter((p) => p !== it);
+    const wrong = near.find((p) => known.has(p._key)) || near.find((p) => p.en.length <= 40) || near[0];
+    return { it, pics: !!pics, opts: shuffle([it, wrong]) };
+  }
+  function rushScore(r, ok) {
+    r.points = 0;
+    if (!ok) { r.combo = 0; return; }
+    r.combo++; r.right++;
+    r.longest = Math.max(r.longest, r.combo);
+    r.points = 10 * rushMult(r.combo); r.score += r.points;
+    const more = r.calm ? 0 : Math.min(RUSH.bonus, RUSH.bonusMax - r.added);
+    r.added += more; r.left += more;
+  }
+  const rushXp = (right) => Math.min(Math.ceil(right / 2), RUSH.xpRound, Math.max(0, RUSH.xpDay - (S.rush?.day === today() ? S.rush.xp || 0 : 0)));
+  function startRush() {
+    const pool = rushPool();
+    if (pool.length < RUSH.need) return;
+    startRun({ mode: "rush", queue: [{ type: "rush" }], state: {}, pool, known: new Set(pool.map((it) => it._key)), phase: "ready" });
+  }
+  function openRush() {
+    app.className = "";
+    showRush("ready");
+  }
+  // The ready and paused screens. Pausing hides the word, so it cannot be used to think longer.
+  function showRush(phase) {
+    R.phase = phase;
+    const ready = phase === "ready";
+    app.innerHTML = `<section class="rush"><header class="heading"><button class="square" id="rush-back" aria-label="Back">${icon("back")}</button><h1>Word rush</h1></header>
+      <div class="rush-sky"></div><div class="rush-copy"><h2>${ready ? "Ready?" : "Paused"}</h2>${ready ? `<p>Pick the right meaning, fast. Words in a row multiply your score: x2 at 4, x3 at 8, x4 at 12.</p><p class="rush-keys">Keys: left and right arrows, or 1 and 2.</p>` : `<p>${R.score} points so far. End the round to keep them.</p>`}</div>
+      <footer>${ready ? `<label class="mi-toggle">No timer (${RUSH.words} words)<input type="checkbox" role="switch" id="rush-calm"${rushCalm ? " checked" : ""}></label>` : '<button class="wide" id="rush-end">End round</button>'}<button class="gold" id="rush-go">${ready ? "Start" : "Resume"}${icon("go")}</button></footer></section>`;
+    const q = (id) => document.getElementById(id);
+    q("rush-back").onclick = () => backTo();
+    if (ready) q("rush-calm").onchange = (e) => { rushCalm = e.target.checked; }; else q("rush-end").onclick = finishRush;
+    q("rush-go").onclick = ready ? beginRush : playRush;
+    q("rush-go").focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  }
+  function beginRush() {
+    Object.assign(R, { calm: rushCalm, left: RUSH.secs, added: 0, score: 0, combo: 0, longest: 0, right: 0, asked: 0, points: 0, line: [], q: null, note: "", warned: false });
+    playRush();
+  }
+  function playRush() {
+    R.phase = "play";
+    app.innerHTML = `<section class="rush is-play" data-mult="1"><header class="heading"><button class="square" id="rush-back" aria-label="Pause and leave">${icon("back")}</button>
+      <p class="rush-score"><b id="rush-score">0</b><span class="sr-only"> points</span><span id="rush-pop" aria-hidden="true"></span></p><p class="rush-left" id="rush-left"${R.calm ? "" : ' role="timer"'}></p><button class="square" id="rush-pause" aria-label="Pause">${icon("pause")}</button></header>
+      <div class="rush-bar" aria-hidden="true"><i id="rush-bar"></i></div>
+      <div class="rush-sky"><p class="rush-combo" id="rush-combo"></p><div class="rush-word" id="rush-word"></div></div>
+      <div class="rush-opts">${[1, 2].map((k) => `<button class="mi-choice" id="rush-${k}"></button>`).join("")}</div>
+      <div class="sr-only" role="status" aria-atomic="true" id="rush-say"></div></section>`;
+    document.getElementById("rush-back").onclick = () => backTo();
+    document.getElementById("rush-pause").onclick = pauseRush;
+    [0, 1].forEach((k) => { document.getElementById("rush-" + (k + 1)).onclick = () => answerRush(k); });
+    app.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+    R.at = performance.now();
+    if (R.q && !R.q.done) askRush(); else dealRush();
+    if (R?.phase === "play" && !R.calm) rushTimer = setTimeout(tickRush, RUSH.tick);
+  }
+  function pauseRush() {
+    if (R?.phase !== "play") return;
+    stopRush();
+    showRush("paused");
+  }
+  function stopRush() { clearTimeout(rushTimer); clearTimeout(R.next); stopAudio(); }
+  function tickRush() {
+    const now = performance.now(), gone = Math.min(now - R.at, 500) / 1000; // a long gap is a sleeping device, not thinking time
+    R.at = now;
+    if (!R.held) R.left -= gone; // the clock waits while a right answer is shown after a miss
+    if (R.left <= 0) return finishRush();
+    if (R.left <= 10 && !R.warned) { R.warned = true; document.getElementById("rush-say").textContent = "10 seconds left"; }
+    rushClock();
+    rushTimer = setTimeout(tickRush, RUSH.tick);
+  }
+  function rushClock() {
+    document.getElementById("rush-left").textContent = R.calm ? `${R.asked} / ${RUSH.words}` : Math.ceil(R.left);
+    document.getElementById("rush-bar").style.transform = `scaleX(${R.calm ? (R.asked - 1) / RUSH.words : Math.min(1, R.left / RUSH.secs)})`;
+  }
+  function dealRush() {
+    if (R.calm && R.asked >= RUSH.words) return finishRush();
+    if (!R.line.length) { R.line = shuffle(R.pool); if (R.line[0] === R.q?.it) R.line.push(R.line.shift()); }
+    R.asked++;
+    R.q = rushQuestion(R.line.shift(), R.known);
+    askRush();
+  }
+  function askRush() {
+    const { it, opts, pics } = R.q, mult = rushMult(R.combo), a = audioFor(it);
+    R.held = false; R.shownAt = performance.now();
+    app.querySelector(".rush").dataset.mult = mult;
+    document.getElementById("rush-score").textContent = R.score;
+    document.getElementById("rush-combo").innerHTML = R.combo > 1 ? `<b>${R.combo} in a row</b>${mult > 1 ? `<span class="rush-mult">x${mult}</span>` : ""}` : "";
+    document.getElementById("rush-word").innerHTML = `<span lang="ig">${esc(it.ig)}</span>${it.unsure ? flagHtml(false) : ""}`;
+    app.querySelector(".rush-opts").classList.toggle("mi-pics", pics);
+    opts.forEach((o, k) => {
+      const b = document.getElementById("rush-" + (k + 1));
+      b.className = "mi-choice" + (pics ? " mi-pic-choice" : "");
+      b.innerHTML = `<span class="mi-choice-key text-caption" aria-hidden="true">${k + 1}</span>${pics ? picHtml(o) : `<span class="mi-choice-text">${esc(o.en)}</span>`}`;
+    });
+    rushClock();
+    // One message a word: what to answer, led by a miss or a new multiplier. The score is read at a pause and at the end.
+    document.getElementById("rush-say").innerHTML = `${esc(R.note)} <span lang="ig">${esc(it.ig)}</span>. 1, ${esc(pics ? enRaw(opts[0]) : opts[0].en)}. 2, ${esc(pics ? enRaw(opts[1]) : opts[1].en)}.`;
+    R.note = "";
+    if (a && S.autoAudio) playClip(a.file, null, true);
+  }
+  function answerRush(k) {
+    if (R?.phase !== "play" || R.q.done || performance.now() - R.shownAt < RUSH.settle) return; // the second half of a double tap is not an answer
+    const { it, opts } = R.q, ok = opts[k] === it, was = rushMult(R.combo);
+    R.q.done = true;
+    rushScore(R, ok);
+    opts.forEach((o, j) => { if (o === it) document.getElementById("rush-" + (j + 1)).classList.add("is-correct"); else if (j === k) document.getElementById("rush-" + (j + 1)).classList.add("is-wrong"); });
+    if (ok) {
+      const mult = rushMult(R.combo);
+      if (mult > was) R.note = `Times ${mult}.`;
+      document.getElementById("rush-pop").innerHTML = `<i>+${R.points}</i>`;
+    } else {
+      R.missed.set(it._key, it);
+      R.line = R.line.filter((x) => x !== it);
+      R.line.splice(RUSH.back, 0, it);
+      R.held = true;
+      document.getElementById("rush-combo").innerHTML = "";
+      app.querySelector(".rush").dataset.mult = 1;
+      document.getElementById("rush-say").innerHTML = `No. <span lang="ig">${esc(it.ig)}</span> means ${esc(it.en)}.`;
+    }
+    R.next = setTimeout(dealRush, ok ? RUSH.flash : R.calm ? RUSH.missCalm : RUSH.miss);
+  }
+  function rushKey(e) {
+    if (R.phase !== "play" || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.repeat && e.key === "Enter") return e.preventDefault(); // a held key must not answer the next word too
+    const k = { ArrowLeft: 0, 1: 0, ArrowRight: 1, 2: 1 }[e.key];
+    if (k === undefined) return;
+    e.preventDefault();
+    if (!e.repeat) answerRush(k);
+  }
+  function finishRush() {
+    const r = R, slot = r.calm ? "calm" : "best";
+    let xp = 0, old = 0;
+    stopRush();
+    R = null;
+    save(() => {
+      old = S.rush?.[slot] || 0; xp = rushXp(r.right);
+      S.rush = { ...S.rush, [slot]: Math.max(old, r.score), day: today(), xp: (S.rush?.day === today() ? S.rush.xp || 0 : 0) + xp };
+      r.missed.forEach((it, key) => { const w = S.words[key]; if (w && w.due > today()) w.due = today(); });
+      if (r.right) { if (xp) addXp(xp); markActive(); }
+    }, { rollback: true });
+    refreshStats();
+    const isBest = r.score > old, missed = [...r.missed.values()];
+    document.body.classList.remove("in-lesson");
+    document.body.classList.add("results");
+    app.className = "";
+    app.innerHTML = `<div class="mi-results rush-end${isBest ? " is-best" : ""}">
+      <div class="win">${isBest ? `<div class="medal"><div>${icon("sun")}</div></div><span class="s1">${icon("spark")}</span><span class="s2">${icon("spark")}</span><span class="s3">${icon("spark")}</span>` : ""}
+        <small>Word rush${r.calm ? ", no timer" : ""}</small><h1>${isBest ? "New best!" : r.calm ? "Round done" : "Time!"}</h1><p class="rush-total">${r.score}<span class="sr-only"> points</span></p></div>
+      <div class="wrap"><div class="statline"><div><strong>${Math.max(old, r.score)}</strong>Best</div><div><strong>${r.longest}</strong>Longest combo</div><div><strong>${r.right}</strong>Right</div></div>
+      <p class="text-gloss mi-muted">${xp ? `+${xp} XP` : r.right ? "You have today's XP from Word rush. Play on for fun." : "Get one word right to earn XP."}</p>
+      <button class="gold" id="rush-again">Play again${icon("replay")}</button><button class="wide" id="done">Done</button>
+      ${missed.length ? `<div class="mi-card mi-card--rows"><h2 class="text-heading">Words you missed</h2>${missed.map((it) => wordRow(it, it.en)).join("")}</div>` : ""}</div>
+      <div class="sr-only" role="status" id="rush-say"></div></div>`;
+    document.getElementById("rush-say").textContent = `${isBest ? "New best. " : ""}${r.score} points. Longest combo ${r.longest}.`;
+    window.scrollTo(0, 0);
+    document.getElementById("rush-again").onclick = () => { startRush(); if (R) beginRush(); };
+    document.getElementById("done").onclick = () => go("daily");
+    app.focus({ preventScroll: true }); // not on a button: a key pressed as time runs out must not start a new round
   }
 
   // How well an item matches what was typed: 0 exact, 1 starts with, 2 contains, -1 not at all. Dots and tones are optional.
@@ -3157,6 +3338,7 @@
   document.addEventListener("keydown", (e) => {
     if (!R) return;
     if (e.key === "Escape") { if (!e.repeat && !document.getElementById("meaning")) backTo(); return; } // an open meaning closes first, by itself
+    if (R.mode === "rush") return rushKey(e);
     const tag = (e.target.tagName || "").toLowerCase();
     if (tag === "textarea" || tag === "input") return;
     if (/^[1-4]$/.test(e.key)) { const b = app.querySelectorAll(".mi-choices .mi-choice")[+e.key - 1]; if (b && !R.queue[R.i].type.startsWith("match")) { b.click(); b.focus(); clicked = b; } } // so Enter checks it, even after a word was looked up
@@ -3178,6 +3360,6 @@
     if (!document.hidden && syncFromStorage()) onExternalSync();
   });
   window.addEventListener("pagehide", interruptListen);
-  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { tapHtml, meaningHtml, learnedItems, listenPool, planListen, startListen, listenAct, leaveRun, playClip, stopAudio, units, nextSkill, okState, typedGrade, grade, save, liveStreak, markActive, finishRun, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, buildReview, buildLesson, altType, submit, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx, dlgTf, plain, enOverlap, numVal, picOpts, picClash, PIC_CLASH, wordRank, examplesFor, learnedWords, dueWords, roundPool, buildRound, startRound, renderRoute, buildTest, startTest, PHRASEBOOK, phraseItems, famList, famText, famFile, partQueue, partRoles, partClash, itemForIg });
+  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { tapHtml, meaningHtml, learnedItems, listenPool, planListen, startListen, listenAct, leaveRun, playClip, stopAudio, units, nextSkill, okState, typedGrade, grade, save, liveStreak, markActive, finishRun, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, buildReview, buildLesson, altType, submit, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx, dlgTf, plain, enOverlap, numVal, picOpts, picClash, PIC_CLASH, wordRank, examplesFor, learnedWords, dueWords, roundPool, buildRound, startRound, renderRoute, buildTest, startTest, PHRASEBOOK, phraseItems, famList, famText, famFile, partQueue, partRoles, partClash, itemForIg, startRush, beginRush, rushPool, rushQuestion, rushScore, answerRush });
   renderRoute();
 })();
