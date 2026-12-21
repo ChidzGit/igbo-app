@@ -1391,7 +1391,7 @@ test("Slow plays the clip at 0.7 and every other play is at normal speed; no but
   const t = stage({}), rates = [], play = t.player.play, sec = t.C.sections.find((s) => s.id === "family");
   t.player.load = function () { this.playbackRate = 1; }; // as browsers do
   t.player.play = function () { rates.push(this.playbackRate); return play.call(this); };
-  const press = (dataset) => { const b = { dataset, classList: { add() {}, remove() {} } }; t.emit("doc:click", { target: { closest: (q) => (q === "button[data-audio]" ? b : null) }, preventDefault() {}, stopPropagation() {} }); };
+  const press = (dataset) => { const b = { dataset, classList: { add() {}, remove() {} } }; t.emit("doc:click", { target: { closest: (q) => (q.includes("button[data-audio]") ? b : null) }, preventDefault() {}, stopPropagation() {} }); };
   press({ audio: "a.mp3", slow: "" }); press({ audio: "a.mp3" }); press({ audio: "a.mp3", slow: "" }); t.dbg.playClip("a.mp3", null, true); press({ audio: "b.mp3", slow: "" });
   assert.deepStrictEqual(rates.splice(0), [0.7, 1, 0.7, 1, 0.7]);
   t.begin(sec); t.run(60000); assert.ok(rates.length && rates.every((r) => r === 1), "Listen and speak is at normal speed");
