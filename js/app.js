@@ -1428,7 +1428,7 @@
     if (ex.type === "pattern" && !ex.reviewEx) badges.push(["new", "New pattern"]);
     if (ex.hard) badges.push(["hard", "Hard"]);
     if (ex.prev || ex.reviewEx) badges.push(["prev", "Previous mistake"]);
-    const head = (label) => (badges.length ? `<div class="mi-ex-meta">${badges.map(([c, t]) => `<span class="mi-badge mi-badge--${c} text-label">${t}</span>`).join("")}</div>` : "") + `<p class="mi-prompt text-title">${label}</p>`;
+    const head = (label) => (badges.length ? `<div class="mi-ex-meta">${badges.map(([c, t]) => `<span class="mi-badge mi-badge--${c} text-label">${t}</span>`).join("")}</div>` : "") + `<h1 class="mi-prompt text-title">${label}</h1>`;
 
     if (EXT[ex.type]) {
       const r = EXT[ex.type].render(ex, { head, btn, esc, listen });
@@ -1533,7 +1533,7 @@
     app.innerHTML = `<div class="mi-runner">
       <div class="mi-runner-top"><button class="mi-close" id="quit" aria-label="Quit lesson">${ICON.close}</button><div class="mi-pbar" role="progressbar" aria-label="Lesson progress" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct}%"></i></div><span class="mi-count text-caption">${countText()}</span></div>
       ${R.level ? `<p class="mi-level-pip text-caption mi-muted">${esc(lesson.title)} <em>/</em> ${esc(levelName(R.level))} · Level ${R.levelIdx + 1} of ${R.levelTotal}</p>` : R.pip ? `<p class="mi-level-pip text-caption mi-muted">${esc(R.pip)}</p>` : ""}
-      <div class="mi-runner-body">${body}</div>
+      <div class="mi-runner-body">${body.includes("<h1") ? "" : `<h1 class="sr-only">${esc(lesson?.title || R.pip || "Practice")}</h1>`}${body}</div>
       <div class="mi-sheet" id="foot">${foot}</div>
     </div>`;
     window.scrollTo(0, 0);
