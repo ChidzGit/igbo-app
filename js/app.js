@@ -1212,7 +1212,7 @@
     document.body.classList.remove("results");
     R = Object.assign({ i: 0, correct: 0, wrong: 0, answered: 0, failed: [], reviewDone: false, carryOk: new Set(), start: Date.now(), firstTry: {}, missed: new Map(), maxPct: 0 }, opts);
     const q1 = R.queue.find((e) => e.type !== "card" && !isCard(e));
-    if (q1?.type === "speak") q1.type = altType({ ...q1, no: [...BUILDS] }); // nobody starts by speaking: recognise it first
+    if (q1?.type === "speak" && R.round !== "speak") q1.type = altType({ ...q1, no: [...BUILDS] }); // nobody starts by speaking unless they chose a Speak round: recognise it first
     R.right = new Set(Object.keys(S.words).filter((k) => S.words[k].s >= 1)); // right before this run
     document.body.classList.add("in-lesson");
     renderStep();

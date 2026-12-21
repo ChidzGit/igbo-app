@@ -702,6 +702,7 @@ test("no run opens with a speaking question, and one word is called a word", () 
     dbg.startRun({ mode, lessonId: it._ctx.les.id, queue: [q("intro", it), q("speak", it), q("speak", word)] });
     assert.ok(RECOGNISE.includes(dbg.R.queue[1].type), dbg.R.queue[1].type); assert.strictEqual(dbg.R.queue[2].type, "speak", "a later one stays");
   } }));
+  dbg.startRun({ mode: "practice", round: "speak", queue: [q("speak", word)] }); assert.strictEqual(dbg.R.queue[0].type, "speak", "a Speak round is what they asked for");
   const prompt = (it) => { const l = q("mc-ig2en", it); dbg.startRun({ mode: "practice", queue: [l] }); l.type = "speak"; dbg.R.queue = [{ type: "card", text: "" }, l]; dbg.R.i = 1; dbg.R.stopMic = null; return dbg.renderStep() || page.innerHTML; };
   assert.ok(prompt(word).includes("Speak this word") && !page.innerHTML.includes("Speak this sentence")); assert.ok(prompt(long).includes("Speak this sentence"));
 });
@@ -805,7 +806,7 @@ function speaking(ig, strength, run) {
   const words = Object.fromEntries(Object.entries(typeof strength === "number" ? { [ig]: strength } : strength).map(([k, s]) => [k, { s, seen: 4, wrong: 0, due: "2026-12-01" }]));
   const t = stage({ [KEY]: JSON.stringify({ xp: 0, completed: {}, words, autoAudio: true }) }, { ids, now: "2026-12-21T10:00:00" });
   const it = t.dbg.items().find((i) => i.ig === ig), ex = () => ({ type: "speak", item: it, lesson: it._ctx.les });
-  t.dbg.startRun(Object.assign({ mode: "practice", queue: [ex(), { type: "card", text: "" }] }, run));
+  t.dbg.startRun(Object.assign({ mode: "practice", round: "speak", queue: [ex(), { type: "card", text: "" }] }, run));
   return Object.assign(t, { ids, it, html: () => t.page.app.innerHTML });
 }
 
