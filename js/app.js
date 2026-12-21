@@ -3460,6 +3460,80 @@
     if (open.startsWith("word:") && itemIndex[open.slice(5)]) openWord(open.slice(5), [...box.querySelectorAll("[data-word]")].find((b) => b.dataset.word === open.slice(5)) || q);
   }
 
+  /* ───────────── all recordings on the phone, for use with no internet ───────────── */
+  // Fetching a clip through the page makes sw.js keep it, so the cache itself says where to carry on. Saved progress is not involved.
+  const AUDIO_CACHE = "mmuta-igbo-audio-2"; // the same name as in sw.js (checked in tools/selftest.js)
+  const CLIP_MB = 34;
+  const clipFiles = [...new Set(Object.values(AUDIO).map((a) => a && a.file).filter(Boolean))];
+  const clipPath = (f) => new URL(f, document.baseURI).pathname;
+  const offline = { run: null, saved: 0, msg: "", said: "" };
+  async function unsavedClips(cache) {
+    const have = new Set((await cache.keys()).map((r) => new URL(r.url).pathname));
+    return clipFiles.filter((f) => !have.has(clipPath(f)));
+  }
+  // At most 4 at a time. A network or storage error ends the run and is returned; a missing file is passed over.
+  async function saveClips(files, cache, signal, tick) {
+    let next = 0, broke = null;
+    await Promise.all([1, 2, 3, 4].map(async () => {
+      while (next < files.length && !broke && !signal.aborted) {
+        const f = files[next++];
+        try {
+          const res = await fetch(f, { signal });
+          if (!res.ok) continue;
+          if (/html/.test(res.headers.get("content-type"))) { await cache.delete(clipPath(f)); throw new Error("not a recording"); } // a Wi-Fi sign-in page
+          if (!(await cache.match(clipPath(f)))) throw new Error("not kept");
+          tick();
+        } catch (e) { broke = e; }
+      }
+    }));
+    return broke;
+  }
+  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { clipFiles, unsavedClips, saveClips, AUDIO_CACHE, CLIP_MB });
+  function offlinePaint() {
+    const btn = document.getElementById("offline-btn"); if (!btn) return;
+    const count = document.getElementById("offline-count"), say = document.getElementById("offline-say"), total = clipFiles.length, done = offline.saved === total;
+    count.textContent = done ? "All recordings are saved on this phone" : offline.saved || offline.run ? `Saved ${offline.saved} of ${total}` : "";
+    document.getElementById("offline-msg").textContent = offline.msg;
+    if (done && document.activeElement === btn) count.focus();
+    btn.hidden = done;
+    btn.textContent = offline.run ? "Stop" : offline.saved ? "Save the rest" : "Save all recordings";
+    if (say.textContent !== offline.said) say.textContent = offline.said; // spoken at the start, each quarter and the end only
+  }
+  async function offlineCheck() {
+    try { if (!offline.run) offline.saved = clipFiles.length - (await unsavedClips(await caches.open(AUDIO_CACHE))).length; } catch (e) { /* storage blocked */ }
+    offlinePaint();
+  }
+  async function offlineToggle() {
+    if (offline.run) return offline.run.abort();
+    if (!navigator.serviceWorker.controller) { offline.msg = offline.said = "Not ready yet. Close the app, open it again, then try."; return offlinePaint(); }
+    const run = offline.run = new AbortController(), total = clipFiles.length;
+    offline.msg = ""; offline.said = "Saving recordings."; offlinePaint();
+    let broke;
+    try {
+      const cache = await caches.open(AUDIO_CACHE), todo = await unsavedClips(cache);
+      offline.saved = total - todo.length;
+      let quarter = Math.floor((offline.saved * 4) / total);
+      broke = await saveClips(todo, cache, run.signal, () => {
+        offline.saved++;
+        const q = Math.floor((offline.saved * 4) / total);
+        if (q > quarter && q < 4) { quarter = q; offline.said = `Saved ${offline.saved} of ${total}`; }
+        offlinePaint();
+      });
+    } catch (e) { broke = e; }
+    offline.run = null;
+    offline.msg = offline.saved === total ? "" : run.signal.aborted ? "Stopped. What is saved is kept."
+      : !broke ? "Some recordings could not be saved. Try again later."
+      : navigator.onLine === false ? "Stopped: you are offline. What is saved is kept." : "Stopped. Check your internet and free space. What is saved is kept.";
+    offline.said = offline.msg || "All recordings are saved on this phone";
+    offlinePaint();
+  }
+  const offlineCard = () => !(navigator.serviceWorker && window.caches) ? "" : `<div class="mi-card"><h2 class="text-heading">${ICON.speaker}Use it without internet</h2>
+        <p class="text-gloss">Lessons already work offline. Save all ${clipFiles.length} recordings (about ${CLIP_MB} MB) so they play offline too. Saving carries on while the app is open.</p>
+        ${navigator.connection?.saveData ? `<p class="text-caption mi-muted">Data saver is on. Saving uses about ${CLIP_MB} MB of data.</p>` : ""}
+        <p class="text-body" id="offline-count" tabindex="-1"></p><p class="text-caption mi-muted" id="offline-msg"></p>
+        <button type="button" class="mi-btn mi-btn--secondary mi-btn--block text-button" id="offline-btn">Save all recordings</button>
+        <div class="sr-only" role="status" id="offline-say"></div></div>`;
+
   function viewMore() {
     const days = []; for (let i = 13; i >= 0; i--) days.push(addDays(today(), -i));
     const max = Math.max(S.goal, ...days.map((d) => S.xpByDay[d] || 0));
@@ -3491,6 +3565,7 @@
         <label class="mi-toggle text-body">Sound effects / auto-play audio<input type="checkbox" role="switch" id="auto-audio" ${S.autoAudio ? "checked" : ""}></label>
         <p class="text-caption mi-muted">Plays the native-speaker recording automatically on new words and speaking exercises ("hear it first"). You can always tap the speaker to play it yourself.
         ${words.filter((v) => audioFor(v.item)).length} of ${total} words have in-app audio; the rest link to Nkọwa okwu.</p></div>
+      ${offlineCard()}
       <div class="mi-card"><h2 class="text-heading">About the curriculum</h2>
         <p class="text-body">Version <b>${esc(C.version)}</b>, updated ${esc(C.updated)}. ${allLessons.length} lessons across ${C.sections.length} sections.</p>
         <p class="text-gloss">${flagHtml(false)} <b>${unsure}</b> words/phrases are flagged as <i>being checked</i> with a native speaker — see <code>QUESTIONS-FOR-PARENT.md</code>. They're still taught, but double-check them.</p>
@@ -3533,6 +3608,7 @@
       else e.target.checked = S.autoAudio;
     };
     bindFamSwitch();
+    const ob = document.getElementById("offline-btn"); if (ob) { ob.onclick = offlineToggle; offlineCheck(); }
     const sr = document.getElementById("speak-retry"); if (sr) sr.onclick = () => { if (save(() => { S.speakAuto = true; }, { rollback: true })) { refreshStats(); viewMore(); } };
     const ib = document.getElementById("install");
     if (ib) ib.onclick = async () => {
