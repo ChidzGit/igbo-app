@@ -594,6 +594,10 @@ main > .mi-stat-tiles { margin: 0 0 var(--space-4); }
 .mi-meaning-row { display: flex; align-items: center; gap: var(--space-3); }
 .mi-meaning-row + .mi-meaning-row { margin-top: var(--space-2); padding-top: var(--space-2); border-top: 1px solid var(--line); }
 .mi-meaning-row p { flex: 1; margin: 0; }
+.mi-twins { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); margin-top: var(--space-2); text-align: center; }
+.mi-twins > div { display: flex; flex-direction: column; align-items: center; min-width: 0; overflow-wrap: anywhere; }
+.mi-twins p { margin: 0; }
+.mi-twins .mi-speaker { margin-top: auto; }
 .mi-meaning .mi-meaning-row .mi-speaker { order: 0; margin: 0; }
 
 /* ---------- Dialogue / story (WP I) ---------- */

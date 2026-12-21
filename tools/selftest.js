@@ -855,9 +855,9 @@ test("review rounds: due words only, one type per round, no letters, no needless
   rest.forEach((l, n) => { finish(l); l.items.forEach((it, i) => { S.words[it.ig] = { s: 1 + i % 4, seen: 2, wrong: 0, due: n < 3 ? on("10") : n < 30 ? on("21") : on("22") }; }); });
   const isLetter = new Set(letters.items.map((it) => it.ig)), late = new Set(rest.slice(0, 3).flatMap((l) => l.items.map((it) => it.ig)));
   assert.strictEqual(dbg.dueWords().length, rest.slice(0, 30).flatMap((l) => l.items).length, "due today or earlier, letters left out");
-  const want = { listen: ["listen-mc", "listen-tap"], speak: ["speak"], write: ["type"] };
+  const want = { listen: ["listen-mc", "listen-tap", "listen-gap"], speak: ["speak"], write: ["type"] };
   for (let k = 0; k < 20; k++) {
-    [dbg.buildReview(10), dbg.buildReview(8, true), dbg.buildRound("mixed"), dbg.buildRound("mixed", true)].forEach((q) => { assert.ok(q.length >= 8); assert.ok(q.every((e) => !isLetter.has(e.item.ig))); assert.strictEqual(new Set(keys(q)).size, q.length, "no word twice"); });
+    [dbg.buildReview(10), dbg.buildRound("mixed"), dbg.buildRound("mixed", true)].forEach((q) => { assert.ok(q.length >= 8); assert.ok(q.every((e) => !isLetter.has(e.item.ig))); assert.strictEqual(new Set(keys(q)).size, q.length, "no word twice"); });
     assert.ok(keys(dbg.buildRound("mixed", true)).every((w) => late.has(w)), "most overdue first");
     Object.entries(want).forEach(([kind, types]) => { const q = dbg.buildRound(kind); assert.strictEqual(q.length, 10, kind); q.forEach((e, i) => { assert.ok(types.includes(e.type), kind + ": " + e.type); if (kind !== "write") assert.ok([e.item.ig, ...(e.item.alt || [])].some((w) => t.W.AUDIO[w]), "own recording"); assert.ok(!i || S.words[q[i - 1].item.ig].due <= S.words[e.item.ig].due); }); });
   }
@@ -926,6 +926,63 @@ test("say it along: three plays with a gap the length of the clip; nothing runs 
     t = start(); t.run(ms); stop(t); const plays = t.log.length; t.run(20000);
     assert.strictEqual(t.log.length, plays, name + " at " + ms); assert.strictEqual(t.timers.size, 0, name); assert.strictEqual(t.ids.along.textContent, "Say it along"); assert.ok(t.player.paused);
   }));
+});
+
+test("hear the gap: a met sentence with its own clip and every word shown; three options, one right; Can't listen now asks in text", () => {
+  // a learner who has played the whole path
+  const { t } = playAll(pathSecs.flatMap((s) => s.lessons)), { dbg } = t, W = dbg.S.words, L = learner(t), clips = new Set(Object.keys(t.W.AUDIO).map((k) => k.normalize("NFC")));
+  const ok = dbg.items().filter((i) => dbg.okListenGap(i)); console.log("    sentences to hear with a gap after the whole course: " + ok.length); assert.ok(ok.length >= 30);
+  ok.forEach((i) => assert.ok(clips.has(i.ig.normalize("NFC")) && long3(i) && L.shown.has(i.ig) && L.share(i) === 1 && !isRead(i._ctx.les), i.ig));
+  const one = ok[0], rec = W[one.ig]; delete W[one.ig]; assert.ok(!dbg.okListenGap(one), "never first contact"); W[one.ig] = { ...rec, seen: 0 }; assert.ok(!dbg.okListenGap(one), "a card alone is not an answer"); W[one.ig] = rec;
+  const word = dbg.items().find((i) => i.ig === "nkịta"), dog = dbg.items().find((i) => i.ig === "Enwere m nkịta"), keep = W[word.ig]; if (ok.includes(dog)) { delete W[word.ig]; assert.ok(!dbg.okListenGap(dog), "a word that was never shown"); W[word.ig] = keep; }
+  const ids = { next: { focus() {} }, cont: { focus() {} }, check: {}, foot: { setAttribute() {}, innerHTML: "" }, "skip-listen": {} }, page = new Proxy({ innerHTML: "" }, { get: (o, k) => (k in o ? o[k] : k === "querySelectorAll" ? () => [] : stub[k]) });
+  const p = load({ [KEY]: JSON.stringify(dbg.S) }, null, { ids, app: page }), by = (ig) => p.dbg.items().find((i) => i.ig === ig);
+  const open = (it) => { ids.next = { focus() {} }; p.dbg.startLevel(it._ctx.les.id, "meet"); const R = p.dbg.R; R.level = null; R.queue = [{ type: "card", text: "" }, { type: "listen-gap", item: it, lesson: it._ctx.les }]; R.i = 0; const go = ids.next.onclick; ids.next = null; go(); return R; };
+  ok.forEach(({ ig }) => { for (let k = 0; k < 3; k++) {
+    const it = by(ig), R = open(it), html = page.innerHTML, opts = [...html.matchAll(/data-v="([^"]*)"/g)].map((m) => m[1].replace(/&#39;/g, "'")), ans = R.state.correct;
+    assert.ok(opts.length === 3 && new Set(opts.map(dbg.plain)).size === 3 && opts.filter((o) => o === ans).length === 1, ig + ": " + opts);
+    const said = [it.ig, ...(it.alt || [])].flatMap((x) => x.split(/\s+/)).map(dbg.plain); opts.filter((o) => o !== ans).forEach((o) => assert.ok(!said.includes(dbg.plain(o)), ig + ": " + o + " is also in the sentence"));
+    assert.ok(it.ig.split(/\s+/).filter((w) => dbg.plain(w) === dbg.plain(ans)).length === 1 && html.includes("mi-blank") && html.includes("skip-listen") && !html.includes(it.en), ig);
+  } });
+  let R = open(by(one.ig)); const gap = R.queue[1].blankIdx; ids["skip-listen"].onclick(); assert.ok(R.queue[1].type === "fill-blank" && R.queue[1].blankIdx === gap && R.wrong === 0 && R.queue[1].no.includes("listen-mc"));
+  R = open(by(one.ig)); R.state.value = "x"; ids.check.onclick(); assert.strictEqual(R.wrong, 1); assert.ok(R.queue.slice(2).every((e) => e.type !== "listen-gap") && ids.foot.innerHTML.includes("means "));
+  const turnsUp = (f) => { for (let k = 0; k < 60; k++) if (f().some((e) => e.type === "listen-gap")) return true; }, fam = p.C.sections.find((x) => x.id === one._ctx.sec.id);
+  assert.ok(turnsUp(() => p.dbg.buildRound("listen")) && turnsUp(() => p.dbg.nodeQueue(fam, "practice", fam.lessons)));
+});
+
+test("tricky words: missed often and still weak; card, easy question without look-alikes, harder one later", () => {
+  const t = load({}, null, { now: "2026-12-21T12:00:00" }), { dbg } = t, W = dbg.S.words, by = (ig) => dbg.items().find((i) => i.ig === ig), rec = (s, seen, wrong, more) => ({ s, seen, wrong, due: "2026-12-21", ...more });
+  lessons.filter((l) => l.type !== "letters").forEach((l) => { dbg.S.completed[l.id] = { times: 1, best: 80, date: "2026-11-01" }; }); dbg.items().forEach((i) => { W[i.ig] = rec(3, 3, 0); });
+  assert.strictEqual(dbg.trickyWords().length, 0); assert.strictEqual(dbg.buildTricky().length, 0);
+  const it = by("nna"), nne = by("nne");
+  [[0, 3, 3, true], [2, 12, 3, true], [2, 13, 3, false], [3, 5, 4, false], [0, 2, 2, false]].forEach(([s, seen, wrong, want]) => { W[it.ig] = rec(s, seen, wrong); assert.strictEqual(dbg.isTricky(it), want, [s, seen, wrong].join()); });
+  // mixed up with: the learner's own wrong picks first, else a learned look-alike; never a word not learned
+  W[it.ig] = rec(0, 4, 3); assert.ok(dbg.lookAlike(it, nne)); const twin = dbg.twinOf(it); assert.ok(twin && dbg.lookAlike(it, twin));
+  dbg.grade(it.ig, false, false, "mmiri"); assert.strictEqual(dbg.twinOf(it), twin, "once is not often"); dbg.grade(it.ig, false, false, "mmiri"); assert.strictEqual(dbg.twinOf(it).ig, "mmiri"); assert.deepStrictEqual(json(W[it.ig].mix), { mmiri: 2 });
+  W.mmiri.seen = 0; assert.notStrictEqual(dbg.twinOf(it).ig, "mmiri"); W.mmiri.seen = 3;
+  assert.ok(dbg.okState(json(dbg.S))); [5, [], { a: "2" }, { a: null }].forEach((mix) => assert.ok(!dbg.okState({ ...json(dbg.S), words: { x: { ...rec(0, 1, 1), mix } } }), JSON.stringify(mix)));
+  assert.ok(load({ [KEY]: JSON.stringify(dbg.S) }).dbg.S.words[it.ig].mix.mmiri === 2, "kept when the save loads");
+  // an example holds the word and only words that were shown
+  const L = learner(t), x = dbg.trickyExample(it); assert.ok(x && toks3(x.ig).includes("nna") && L.share(x) === 1);
+  const egg = dbg.trickyExample(by("àkwá")); assert.ok(!egg || /egg/i.test(egg.en), "never the other meaning of the same letters");
+  // the shape of a round, for every short word of the course
+  const words = dbg.items().filter((i) => !isRead(i._ctx.les) && !i._ctx.sec.reference), check = (q, max) => {
+    const first = new Map(); q.forEach((e, i) => { if (e.item && dbg.isTricky(e.item) && !first.has(e.item)) first.set(e.item, i); });
+    let hard = 0;
+    first.forEach((i, w) => {
+      const [card, easy] = q.slice(i, i + 2); assert.ok(card.type === "intro" && card.again && easy.item === w && ["mc-ig2en", "mc-en2ig"].includes(easy.type) && !easy.hard, w.ig);
+      for (let k = 0; k < 3; k++) dbg.distract(w, easy.type === "mc-ig2en" ? "en" : "ig", 3, easy.avoid).forEach((p) => assert.ok(!dbg.lookAlike(w, p) && !(W[w.ig].mix || {})[p.ig], w.ig + " beside " + p.ig));
+      const at = q.findIndex((e, j) => j > i + 1 && e.item === w); if (at > 0) { hard++; if (first.size > 1) assert.ok(at > i + 2, "not straight after"); }
+    });
+    assert.strictEqual(hard, Math.min(max, first.size)); return first.size;
+  };
+  words.filter((w) => w.ig.split(/\s+/).length <= 2).forEach((w, k, all) => { if (k % 5) return; const five = all.slice(k, k + 5); five.forEach((i) => { W[i.ig] = rec(0, 4, 3); }); const q = dbg.buildTricky(); assert.strictEqual(check(q, 5), Math.min(5, dbg.trickyWords().length)); assert.ok(q.length <= 15); five.concat(it).forEach((i) => { W[i.ig] = rec(3, 3, 0); }); });
+  words.slice(0, 40).forEach((i) => { W[i.ig] = { ...rec(1, 5, 4), due: "2026-12-01" }; });
+  for (let k = 0; k < 20; k++) { const q = dbg.buildRound("mixed"); assert.strictEqual(check(q, 5), 10); assert.ok(q.length <= 25); }
+  const sec = words[0]._ctx.sec; ["practice", "review"].forEach((kind) => { for (let k = 0; k < 20; k++) { const q = dbg.nodeQueue(sec, kind, sec.lessons), seen = new Set(); q.forEach((e) => { (e.items || []).forEach((i) => assert.ok(!dbg.isTricky(i), "no pairs with a tricky word")); if (e.item && dbg.isTricky(e.item) && !seen.has(e.item)) { assert.ok(e.again); seen.add(e.item); } }); } });
+  assert.ok(dbg.buildReview(10).every((e) => e.type !== "intro"), "the daily test stays a test");
+  // a wrong pick is counted under the word that was picked
+  dbg.startRound("mixed"); const R = dbg.R; R.queue = [{ type: "mc-ig2en", item: it, lesson: it._ctx.les }]; R.i = 0; R.state = { answered: false, value: nne.en, correct: it.en }; dbg.submit(false, it.en); assert.strictEqual(W[it.ig].mix[nne.ig], 1);
 });
 
 test("data/sentences.js: valid shape, 3-8 words, no ig repeated in the curriculum or in itself", () => {

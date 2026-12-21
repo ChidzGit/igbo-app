@@ -240,7 +240,7 @@
     const o = (v) => !!v && typeof v === "object" && !Array.isArray(v), n = (v) => typeof v === "number" && isFinite(v);
     const each = (v, f) => v === undefined || (o(v) && Object.values(v).every(f));
     return o(d) && n(d.xp) && o(d.completed) && o(d.words) && ["streak", "goal"].every((k) => d[k] === undefined || n(d[k])) && (d.goal === undefined || d.goal > 0)
-      && each(d.words, (w) => o(w) && Number.isInteger(w.s) && w.s >= 0 && w.s <= 5) && each(d.completed, o) && each(d.nodes, o)
+      && each(d.words, (w) => o(w) && Number.isInteger(w.s) && w.s >= 0 && w.s <= 5 && each(w.mix, n)) && each(d.completed, o) && each(d.nodes, o)
       && each(d.levels, (l) => o(l) && o(l.r) && (l.carry === undefined || Array.isArray(l.carry)))
       && each(d.daily, (x) => o(x) && n(x.score) && n(x.total)) && each(d.xpByDay, n)
       && each(d.family, (a) => o(a) && ["yes", "diff", "unsure"].includes(a.v) && (a.alt === undefined || (typeof a.alt === "string" && a.alt.length <= 200)) && (a.date === undefined || /^\d{4}-\d\d-\d\d$/.test(a.date)))
@@ -383,13 +383,14 @@
   }
   function addXp(n) { S.xp += n; S.xpByDay[today()] = (S.xpByDay[today()] || 0) + n; }
   // looked: the meaning was opened before a right answer, so the word was not recalled. Strength, due date and "answered today" stay.
-  function grade(key, ok, looked) {
+  // mixed: the word a wrong answer took it for, counted in the optional field `mix`.
+  function grade(key, ok, looked, mixed) {
     const w = S.words[key] || { s: 0, seen: 0, wrong: 0, due: today() }, again = w.last === today();
     w.seen++; S.words[key] = w;
     if (ok && looked) return;
     w.last = today();
     // Strength counts days, not answers: several right answers in one session raise it once.
-    if (ok) { if (!again) w.s = Math.min(5, w.s + 1); } else { w.s = Math.max(0, w.s - 2); w.wrong++; }
+    if (ok) { if (!again) w.s = Math.min(5, w.s + 1); } else { w.s = Math.max(0, w.s - 2); w.wrong++; if (mixed) { w.mix ||= {}; w.mix[mixed] = (w.mix[mixed] || 0) + 1; } }
     w.due = addDays(today(), ok ? SRS_DAYS[w.s] : 0);
   }
   // "Got it" on a card saves seen 0: shown, not answered yet.
@@ -588,9 +589,9 @@
     distractScores[field].set(item, out);
     return out;
   }
-  function distract(item, field, n) {
+  function distract(item, field, n, avoid) { // avoid: keys never offered
     const base = scoreDistractors(item, field), scored = [];
-    ALL_ITEMS().forEach((p, i) => { if (!Number.isNaN(base[i])) scored.push({ p, s: base[i] + Math.random() * 0.8 }); });
+    ALL_ITEMS().forEach((p, i) => { if (!Number.isNaN(base[i]) && !avoid?.has(p._key)) scored.push({ p, s: base[i] + Math.random() * 0.8 }); });
     const met = metInMeet((p) => [p._key]), isMet = (p) => met.has(p._key);
     scored.sort((a, b) => isMet(b.p) - isMet(a.p) || b.s - a.s);
     const top = [], seen = new Set([shown(item[field])]);
@@ -616,14 +617,14 @@
     }));
     return m;
   })();
-  // strict (listening tiles): only taught words that do not look like a tile.
-  function bankDecoys(item, tokens, n, strict) {
+  // strict (listening tiles): only taught words that do not look like a tile. known: only these words, whatever the lesson.
+  function bankDecoys(item, tokens, n, strict, known) {
     const own = new Set(tokens.map(shown)), ownPlain = new Set(tokens.map(plain)), ctx = item._ctx;
     const scored = [];
     for (const [t, c] of tokenCtx) {
       // never a dot/tone twin of a real tile (i/ị, o/ọ, n/ṅ, or same letters ignoring tones)
       if (own.has(shown(t)) || !shown(t) || ownPlain.has(plain(t))) continue;
-      if (strict && (!taughtBy(strictKey(t), posOf(ctx.les)) || tokens.some((w) => editSim(plain(w), plain(t)) >= 0.6))) continue;
+      if (strict && (!(known ? known.has(strictKey(t)) : taughtBy(strictKey(t), posOf(ctx.les))) || tokens.some((w) => editSim(plain(w), plain(t)) >= 0.6))) continue;
       let best = 0;
       for (const w of tokens) {
         let s = 4 * editSim(plain(w), plain(t));
@@ -650,7 +651,7 @@
     if (les.type === "letters") return letterWord(item) ? ["mc-lword"] : [];
     if (les.lessonMode === "read" || wordCount(item.ig) > 8) return [];
     const o = typeOpts(item);
-    return ["mc-en2ig", ...(o.bank ? ["bank"] : []), ...(o.type ? ["type"] : []), ...(okListenType(item) ? ["listen-type"] : [])];
+    return ["mc-en2ig", ...(o.bank ? ["bank"] : []), ...(o.type ? ["type"] : []), ...(okListenType(item) ? ["listen-type"] : []), ...(okListenGap(item) ? ["listen-gap"] : [])];
   }
   function typePicker() {
     let speak = 0;
@@ -709,7 +710,7 @@
   function shownSoFar(hide) {
     const words = new Set([strictKey("Igbo")]), shown = new Set(), helpers = new Set(HELPERS.filter((h) => S.words[h._key]));
     // plan: the new helper cards this level may show
-    const k = { shown, helpers, plan: new Set() };
+    const k = { words, shown, helpers, plan: new Set() };
     k.meet = (it) => { shown.add(it._key); [it.ig, ...(it.alt || [])].map(toksOf).forEach((t) => { if (t.length <= 2) t.forEach((w) => words.add(w)); }); };
     Object.keys(S.words).forEach((key) => { const v = itemIndex[key]; if (v && !v.section.reference && !hide?.has(key)) k.meet(v.item); }); // helper keys have no item; the letter "a" is not the word
     // The share of a sentence's words that are known, or sit inside a helper phrase that is known or in `extra`, and the extra cards that takes.
@@ -827,7 +828,7 @@
     "mc-ig2en": "Select the correct meaning", "mc-en2ig": "Select the correct Igbo",
     "bank": "Translate this sentence", "type": "Write this in Igbo", "match": "Tap the pairs", "speak": "Speak this sentence",
     "recall": "Say this in Igbo", "fill-blank": "Fill in the blank",
-    "bank-en": "Write this in English", "listen-tap": "Tap what you hear", "listen-mc": "What did you hear?", "listen-type": "Type what you hear",
+    "bank-en": "Write this in English", "listen-tap": "Tap what you hear", "listen-mc": "What did you hear?", "listen-type": "Type what you hear", "listen-gap": "Listen. Which word is missing?",
     "pattern": "Select the missing word", "next-line": "What comes next?"
   };
   // Extension registry for new exercise types (G/I): EXT[type] = { render(ex) -> {body, foot?}, bind(ex) }. Call submit(ok, solution) to grade.
@@ -845,6 +846,9 @@
   const okListenTap = (it) => { const n = igToks(it).length; return notLetters(it) && hasAudio(it) && !it.ig.includes("…") && n >= 2 && n <= 7; };
   // Typed by ear: one or two words, right at least once before this run.
   const okListenType = (it) => notLetters(it) && hasAudio(it) && wordCount(it.ig) <= 2 && typeOpts(it).type && (R?.right ? R.right.has(it._key) : S.words[it._key]?.s >= 1);
+  // Hear the gap: a sentence met before, its own clip (not one of another spelling), every word shown. The gap is a word of 3 letters or more that the sentence holds once.
+  const gapSpots = (it) => { const t = it.ig.split(/\s+/).map(plain); return t.map((_, k) => k).filter((k) => t[k].length >= 3 && t.indexOf(t[k]) === t.lastIndexOf(t[k])); };
+  const okListenGap = (it, k) => isSent(it) && wordCount(it.ig) <= 8 && notLetters(it) && answered(it._key) && hasAudio(it) && audioFor(it) === audioExact[nfc(it.ig)] && gapSpots(it).length > 0 && (k || shownSoFar()).cover(it).share === 1;
   // English tiles for an Igbo sentence: first meaning, lower-case, no punctuation, 2-6 words.
   const enRaw = (it) => String(it.en).replace(PRONOUNS, "$1").replace(/\([^)]*\)/g, " ").split(/[\/;]/)[0].replace(/\s+/g, " ").trim();
   const enToks = (it) => enRaw(it).split(" ").map((t) => t.toLowerCase().replace(/[.,!?;:…"“”]+$/u, "").replace(/^["“”]+/u, "")).filter(Boolean);
@@ -936,6 +940,18 @@
     },
     bind(ex) { bindBank(igRight(ex.item), ex.item.ig); bindSkipListen(ex, "bank"); }
   };
+  // The English stays hidden until the answer: the sound decides. Wrong words sound clearly different from every word of the sentence and of its other spellings.
+  EXT["listen-gap"] = {
+    render(ex, c) {
+      const it = ex.item, k = ex.blankIdx ??= pick(gapSpots(it), 1)[0], ans = cleanTok(it.ig.split(/\s+/)[k]);
+      const own = [it.ig, ...(it.alt || [])].flatMap((ig) => igToks({ ig })), bad = bankDecoys(it, own, 2, true, shownSoFar().words);
+      if (bad.length < 2) bad.push(...bankDecoys(it, own.concat(bad), 2 - bad.length, true)); // few words shown yet
+      R.state.correct = ans; R.state.solution = it.ig;
+      return { body: `${c.head(INSTR["listen-gap"])}<div class="mi-prompt-word mi-listen">${listenOnly(it)}</div>
+        <p class="mi-fill mi-ig text-word">${tapHtml(it, { blank: k })}</p>${mcMarkup(shuffle([ans, ...bad]), true)}`, foot: checkBtn(c.btn) + skipListen };
+    },
+    bind(ex) { bindMc(); bindSkipListen(ex, "fill-blank"); }
+  };
   EXT["bank-en"] = {
     render(ex, c) {
       const it = ex.item, toks = enToks(it);
@@ -1022,7 +1038,7 @@
     return c.length ? pick(c, 1)[0] : same;
   }
   // A fourth question of one type in a row becomes another type that fits its item. Called when a level is built and, as mistakes come back in between, when a question is drawn.
-  const VARIES = new Set(["mc-ig2en", "mc-en2ig", "listen-mc", "bank", "type", "fill-blank", "listen-type"]);
+  const VARIES = new Set(["mc-ig2en", "mc-en2ig", "listen-mc", "bank", "type", "fill-blank", "listen-type", "listen-gap"]);
   function vary(ex, before) {
     const last = before.filter((e) => e.type !== "card").slice(-3);
     if (VARIES.has(ex.type) && notLetters(ex.item) && last.length === 3 && last.every((e) => e.type === ex.type)) ex.type = altType(ex.first ? { ...ex, no: [...(ex.no || []), ...BUILDS] } : ex); // a first question stays recognition
@@ -1192,6 +1208,56 @@
     hard.forEach((h) => out.push(...place(h)));
     return out;
   }
+  /* ───────────── tricky words ─────────────
+     Missed 3 times or more, at least once in every 4 answers, and still weak: asking again the same way does not help. Three good days (strength 3) and a word leaves. */
+  const TRICKY = { misses: 3, share: 4, weak: 2, round: 5 };
+  const isTricky = (it) => { const w = S.words[it._key]; return !!w && w.wrong >= TRICKY.misses && w.wrong * TRICKY.share >= w.seen && w.s <= TRICKY.weak; };
+  const trickyWords = () => learnedWords().map(({ it }) => it).filter(isTricky).sort((a, b) => S.words[b._key].wrong - S.words[a._key].wrong || S.words[a._key].s - S.words[b._key].s);
+  // Short words that look or sound nearly the same but mean something else: 2 = the same letters without dots and tones.
+  const lookAlike = (a, b) => {
+    if (a === b || ![a, b].every((x) => notLetters(x) && wordCount(x.ig) <= 2 && !x.ig.includes("…")) || enOverlap(a, b)) return 0;
+    const [x, y] = [a, b].map((i) => plain(i.ig).replace(/ /g, "")), sim = editSim(x, y);
+    const swap = x.length === 3 && y.length === 3 && [...x].findIndex((c, k) => c !== y[k]); // nna / nne: three letters, one of them easy to confuse
+    return x === y ? 2 : sim >= 0.7 || (sim > 0.6 && swap !== false && confusable(x[swap], y[swap])) ? sim : 0;
+  };
+  // The learned word it is mixed up with: the one picked for it twice or more, else its closest look-alike. None: undefined.
+  function twinOf(it) {
+    const mix = S.words[it._key]?.mix || {}, best = (f, min) => learnedWords().map((w) => ({ p: w.it, n: w.it === it ? 0 : f(w.it) })).filter((x) => x.n >= min).sort((a, b) => b.n - a.n)[0]?.p;
+    return best((p) => mix[p._key] || 0, 2) || best((p) => lookAlike(it, p), 0.6);
+  }
+  // One sentence with the word in it and no word that was never shown. Its English must hold the word's own meaning: tones are not compared, so "akwa" can be egg or cloth.
+  function trickyExample(it) {
+    const k = shownSoFar(), means = enNorm(enRaw(it)).split(" ").filter((w) => w.length > 2 && !/^(the|and|for|you|are|not|with|that|this)$/.test(w));
+    return examplesFor(it.ig, ALL_ITEMS().filter((x) => isSent(x) && notLetters(x) && enNorm(x.en).split(" ").some((w) => means.some((m) => w.startsWith(m))) && k.cover(x).share === 1))[0];
+  }
+  // Each tricky word in a queue: its card again, an easy question without its look-alikes, and a harder question a few steps later (for the first few words).
+  function helpTricky(q) {
+    const out = [], later = [], helped = new Set(), k = shownSoFar();
+    const harder = (e) => {
+      const it = e.item, les = it._ctx.les, fit = notLetters(it) ? ["type", "bank", "fill-blank"].filter((t) => typeFits(t, it) && k.fits(t, it, les)) : [];
+      return { ...mk(fit.length ? pick(fit, 1)[0] : notLetters(it) ? "mc-en2ig" : "mc-ig2en", it, null, les), ...(e.hard && { hard: true }) };
+    };
+    q.forEach((e, i) => {
+      const it = e.item, wait = later.findIndex((x) => x.e.item === it);
+      if (it && wait >= 0) out.push(harder(later.splice(wait, 1)[0].e)); // the queue asks it again anyway
+      else if (it && !isCard(e) && !helped.has(it) && isTricky(it)) {
+        const avoid = new Set([...Object.keys(S.words[it._key].mix || {}), ...ALL_ITEMS().filter((p) => lookAlike(it, p)).map((p) => p._key)]);
+        out.push({ ...mk("intro", it, null, it._ctx.les), again: true }, { ...mk(notLetters(it) && helped.size % 2 ? "mc-en2ig" : "mc-ig2en", it, null, it._ctx.les), avoid });
+        helped.add(it);
+        if (helped.size <= TRICKY.round) later.push({ e, at: out.length + 3 });
+      } else out.push(e);
+      if (later.length && later[0].at <= out.length && later[0].e.item !== q[i + 1]?.item && later[0].e.item !== out[out.length - 1].item) out.push(harder(later.shift().e));
+    });
+    return out.concat(later.map((x) => harder(x.e)));
+  }
+  const buildTricky = () => helpTricky(trickyWords().slice(0, TRICKY.round).map((it) => mk("mc-ig2en", it, null, it._ctx.les)));
+  // The part of a card only a tricky word has.
+  function trickyHtml(it) {
+    const x = trickyExample(it), twin = twinOf(it);
+    const side = (p) => `<div>${picHtml(p, "mi-pic--sm")}<p class="mi-ig text-option">${esc(p.ig)}${p.unsure ? " " + flagHtml(false) : ""}</p><p class="text-caption mi-muted">${esc(p.en)}</p>${audioFor(p) ? speakerBtn(p, false) : ""}</div>`;
+    return (x ? `<div class="mi-inset text-gloss mi-meaning-row"><p>Example: <span class="mi-ig mi-ig-em">${tapHtml(x)}</span>${x.unsure ? " " + flagHtml(false) : ""}<br>${esc(x.en)}</p>${audioFor(x) ? speakerBtn(x, false) : ""}</div>` : "")
+      + (twin ? `<div class="mi-inset text-gloss"><b>Often mixed up with <span class="mi-ig">${esc(twin.ig)}</span></b><div class="mi-twins">${side(it)}${side(twin)}</div></div>` : "");
+  }
   // Mini-lesson of just the missed items: two different exercises each, shuffled.
   function buildPractice(missed) {
     const q = [];
@@ -1200,15 +1266,15 @@
       q.push(mk(primaryType(les), it, sec, les));
       if (ex.length) q.push(mk(pick(ex, 1)[0], it, sec, les));
     });
-    return shuffle(q).slice(0, 14);
+    return helpTricky(shuffle(q).slice(0, 14));
   }
-  function buildReview(n, weakOnly) {
+  // The daily test. It is scored once, so tricky words get no help here.
+  function buildReview(n) {
     let pool = learnedWords();
     if (!pool.length) pool = learnedItems(); // only letters learned so far
     if (!pool.length) return [];
     const t = today();
     const score = ({ it }) => { const w = S.words[it._key]; if (!w) return -1; return (w.due <= t ? 0 : 10) + w.s + Math.random() * 2; };
-    if (weakOnly) pool = pool.filter(({ it }) => (S.words[it._key]?.s ?? 0) <= 2);
     let chosen = shuffle(pool.slice().sort((a, b) => score(a) - score(b)).slice(0, n));
     if (chosen.length > 1 && chosen.length < ROUND_MIN) chosen = chosen.concat(chosen).slice(0, n); // same order again, so never the same word twice in a row
     const pickT = typePicker();
@@ -1219,7 +1285,7 @@
   const canRecord = () => !!(navigator.mediaDevices?.getUserMedia && window.MediaRecorder);
   // The question types a word can take in a round of one kind. k: what has been shown.
   const ROUND_TYPES = {
-    listen: (it, k) => [okListenMc(it) && "listen-mc", okListenTap(it) && k.fits("listen-tap", it, it._ctx.les) && "listen-tap"],
+    listen: (it, k) => [okListenMc(it) && "listen-mc", okListenTap(it) && k.fits("listen-tap", it, it._ctx.les) && "listen-tap", okListenGap(it, k) && "listen-gap"],
     speak: (it) => [S.speakOn && canRecord() && notLetters(it) && hasAudio(it) && "speak"],
     write: (it, k) => [notLetters(it) && typeOpts(it, k).type && "type"]
   };
@@ -1231,10 +1297,11 @@
   function buildRound(kind, dueOnly) {
     const pickT = typePicker(), strength = (it) => S.words[it._key]?.s ?? 0;
     const words = shuffle(dueOnly ? dueWords() : roundPool(kind)).sort((a, b) => dueOf(a.it).localeCompare(dueOf(b.it)) || strength(a.it) - strength(b.it)).slice(0, DAILY_LEN);
-    return showFirst(words.map(({ it, x, types }) => mk(types ? pick(types, 1)[0] : pickT(it, x.les, true), it, x.sec, x.les)));
+    const q = showFirst(words.map(({ it, x, types }) => mk(types ? pick(types, 1)[0] : pickT(it, x.les, true), it, x.sec, x.les)));
+    return kind === "mixed" ? helpTricky(q) : q; // the other rounds keep one type
   }
   function startRound(kind, dueOnly) { startRun({ mode: "practice", round: kind, queue: buildRound(kind, dueOnly) }); }
-  const oneKind = () => !!R.round && R.round !== "mixed"; // listen, speak and write rounds keep their type
+  const oneKind = () => !!ROUND_TYPES[R.round]; // listen, speak and write rounds keep their type
 
   // "I know this: test me". The one deliberate exception to "show, then ask": the learner says they know these words, so there are no cards.
   // Up to CAP questions, taken from each lesson in turn; items still being checked are asked last. No word is saved until the test is passed (finishRun).
@@ -1333,7 +1400,7 @@
       ex = R.queue[R.i];
     }
     if (!ex) return finishRun();
-    if (ex.item && !oneKind()) vary(ex, R.queue.slice(0, R.i));
+    if (ex.item && !oneKind() && !ex.avoid) vary(ex, R.queue.slice(0, R.i));
     R.state = { answered: false };
     const flag = (it) => it && it.unsure ? flagHtml(true) : "";
     const listen = (it) => speakerBtn(it, true);
@@ -1354,11 +1421,12 @@
     } else if (ex.type === "intro") {
       const it = ex.item;
       body = `<div class="mi-card mi-intro">
-        <span class="mi-badge mi-badge--new text-label">New ${ex.letters ? "letter" : wordCount(it.ig) > 1 ? "phrase" : "word"}</span>
+        <span class="mi-badge mi-badge--${ex.again ? "prev" : "new"} text-label">${ex.again ? "Tricky" : "New"} ${ex.letters ? "letter" : wordCount(it.ig) > 1 ? "phrase" : "word"}</span>
         ${picHtml(it)}<div class="mi-intro-word"><span class="mi-ig text-word">${it._ctx && isSent(it) ? tapHtml(it) : esc(it.ig)}</span>${voiceBtn(it, true, true)}</div>
         <p class="mi-intro-gloss text-gloss mi-muted">${esc(it.en)}${flag(it)}</p>
-        ${it.ex ? `<div class="mi-inset text-gloss">Example: <span class="mi-ig mi-ig-em">${it._ctx ? esc(it.ex) : tapHtml({ ig: it.ex })}</span></div>` : ""}
+        ${ex.again ? "" : it.ex ? `<div class="mi-inset text-gloss">Example: <span class="mi-ig mi-ig-em">${it._ctx ? esc(it.ex) : tapHtml({ ig: it.ex })}</span></div>` : ""}
         ${it.note ? `<div class="mi-inset text-gloss"><b>Tip:</b> ${esc(it.note)}</div>` : ""}
+        ${ex.again ? trickyHtml(it) : ""}
       </div>`;
       foot = btn("next", "Got it");
     } else if (ex.type === "mc-lhear" || ex.type === "mc-lword") {
@@ -1391,7 +1459,7 @@
     } else if (ex.type === "mc-ig2en" || ex.type === "mc-en2ig") {
       const it = ex.item, toEn = ex.type !== "mc-en2ig";
       const field = toEn ? "en" : "ig";
-      const opts = shuffle([it, ...distract(it, field, 3)]);
+      const opts = shuffle([it, ...distract(it, field, 3, ex.avoid)]);
       R.state.correct = it[field];
       const label = ex.letters ? (toEn ? "What sound does this letter make?" : "Which letter is this?") : INSTR[ex.type];
       body = `${head(label)}
@@ -1455,7 +1523,7 @@
     bindStep(ex);
     showTip();
     // "Hear it first": auto-play once on new cards and speaking prompts.
-    if (S.autoAudio && !R.state.recall && (ex.type === "intro" || ex.type === "speak" || ex.type === "mc-lhear" || ex.type === "listen-mc" || ex.type === "listen-tap" || ex.type === "listen-type")) {
+    if (S.autoAudio && !R.state.recall && (ex.type === "intro" || ex.type === "speak" || ex.type === "mc-lhear" || ex.type === "listen-mc" || ex.type === "listen-tap" || ex.type === "listen-type" || ex.type === "listen-gap")) {
       const own = ex.type === "intro" && famPlays(ex.item), a = audioFor(ex.item), btn = app.querySelector(".mi-runner-body button[data-audio], .mi-runner-body button[data-voice]");
       if (own || a) setTimeout(() => { if (R && R.queue[R.i] === ex && !R.state.answered && !ex.noAudio) { if (own) playVoice(ex.item.ig, btn, true); else playClip(a.file, btn, true); } }, durBase());
     }
@@ -1513,7 +1581,7 @@
         const ok = sel.dataset.key === b.dataset.key;
         const pair = [sel, b]; sel = null;
         pair.forEach((x) => { x.classList.remove("is-selected"); x.classList.add(ok ? "is-correct" : "is-wrong"); });
-        save(() => { grade(pair[0].dataset.key, ok); if (!ok) grade(pair[1].dataset.key, false); });
+        save(() => { const [a, b] = pair.map((x) => x.dataset.key); grade(a, ok, false, b); if (!ok) grade(b, false, false, a); });
         if (!ok) { R.state.mistakes++; pair.forEach((x) => { const v = itemIndex[x.dataset.key]; if (v) R.missed.set(v.item._key, v.item); }); }
         setTimeout(() => {
           if (!R || R.queue[R.i] !== ex) return; // quit or moved on meanwhile
@@ -1698,6 +1766,8 @@
   }
 
   function shortTip(t) { t = String(t).trim(); if (t.length <= 150) return t; const cut = t.slice(0, 150), k = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("; ")); return k > 60 ? cut.slice(0, k + 1) : cut.replace(/\s+\S*$/, "") + "…"; }
+  // The word behind the wrong option that was picked, if the options were whole words.
+  const pickedKey = (ex) => /^(mc-ig2en|mc-en2ig|listen-mc|pic-mc)$/.test(ex.type) && !ex.letters && (itemIndex[R.state.value]?.item || ALL_ITEMS().find((p) => p.en === R.state.value))?._key;
   function submit(ok, solution, almost) {
     if (R.state.answered) return;
     R.state.answered = true;
@@ -1737,7 +1807,7 @@
     const it = ex.item;
     // Answer line: the Igbo in mi-ig 600 with a replay speaker; when right, "X means Y".
     const igSol = solution === it.ig || ex.q?.type === "next-line";
-    const sol = showSol ? `Correct answer: <span class="${igSol ? "mi-ig " : ""}mi-ig-em">${igSol ? tapHtml(solution === it.ig ? it : { ig: solution }) : esc(solution)}</span>${ex.type === "listen-type" ? " means " + esc(it.en) : ""}`
+    const sol = showSol ? `Correct answer: <span class="${igSol ? "mi-ig " : ""}mi-ig-em">${igSol ? tapHtml(solution === it.ig ? it : { ig: solution }) : esc(solution)}</span>${ex.type === "listen-type" || ex.type === "listen-gap" ? " means " + esc(it.en) : ""}`
       : `<span class="mi-ig mi-ig-em">${tapHtml(it)}</span> means ${esc(it.en)}`;
     foot.innerHTML = `<p class="mi-sheet-head text-heading"><span class="mi-sheet-mark">${ok ? ICON.check : ICON.close}</span>${esc(msg)}</p>
       ${ex.type === "pic-mc" && ok ? "" : picHtml(it, "mi-pic--sm")}<div class="mi-sheet-sol text-body"><span>${sol}</span>${voiceBtn(it, false)}</div>
@@ -1747,7 +1817,7 @@
     const cont = document.getElementById("cont");
     cont.focus();
     cont.onclick = () => { R.i++; renderStep(); };
-    if (R.mode !== "test") save(() => grade(ex.item._key, ok, R.state.looked)); // a test saves its words only when passed
+    if (R.mode !== "test") save(() => grade(ex.item._key, ok, R.state.looked, !ok && pickedKey(ex))); // a test saves its words only when passed
   }
 
   /* What the results screen may say: only words met, only dates and XP that are saved. */
@@ -1951,7 +2021,7 @@
     }
     return out;
   }
-  const typeFits = (t, it) => it._ctx.les.lessonMode === "read" ? t === "mc-ig2en" : t === "listen-tap" ? okListenTap(it) : t === "listen-mc" ? okListenMc(it) : t === "listen-type" ? okListenType(it) : t === "bank-en" ? okBankEn(it) : t.startsWith("mc") ? true : !!typeOpts(it)[t];
+  const typeFits = (t, it) => it._ctx.les.lessonMode === "read" ? t === "mc-ig2en" : t === "listen-tap" ? okListenTap(it) : t === "listen-mc" ? okListenMc(it) : t === "listen-type" ? okListenType(it) : t === "listen-gap" ? okListenGap(it) : t === "bank-en" ? okBankEn(it) : t.startsWith("mc") ? true : !!typeOpts(it)[t];
   function nodeQueue(sec, kind, lessons) {
     const pool = lessons.filter((l) => l.type !== "letters").flatMap((l) => learnedOf(l));
     if (!pool.length) return [];
@@ -1959,16 +2029,16 @@
     const mkx = (type, it, extra) => Object.assign(mk(type, it, sec, it._ctx.les), extra || {});
     const pickType = (it, hardLean) => {
       const s = (S.words[it._key] || {}).s || 0;
-      const prefs = hardLean ? ["type", "bank", "listen-tap", "listen-type", "fill-blank", "bank-en", "mc-en2ig"]
-        : s <= 2 ? ["mc-ig2en", "mc-en2ig", "fill-blank", "bank", "listen-mc", "bank-en"] : ["bank", "fill-blank", "listen-mc", "type", "listen-tap", "listen-type", "mc-en2ig", "bank-en"];
+      const prefs = hardLean ? ["type", "bank", "listen-tap", "listen-type", "listen-gap", "fill-blank", "bank-en", "mc-en2ig"]
+        : s <= 2 ? ["mc-ig2en", "mc-en2ig", "listen-gap", "fill-blank", "bank", "listen-mc", "bank-en"] : ["bank", "fill-blank", "listen-gap", "listen-mc", "type", "listen-tap", "listen-type", "mc-en2ig", "bank-en"];
       const u = used.get(it) || new Set(), c = prefs.filter((t) => typeFits(t, it)), fresh = c.filter((t) => !u.has(t));
       const t = fresh.length ? pick(fresh.slice(0, 3), 1)[0] : (c[0] || "mc-ig2en");
       u.add(t); used.set(it, u); return t;
     };
-    if (!review) { const m = matchSet(pool.filter((it) => answered(it._key)), 4); if (m.length >= 3) q.push({ type: "match", items: m, lesson: m[0]._ctx.les }); }
+    if (!review) { const m = matchSet(pool.filter((it) => answered(it._key) && !isTricky(it)), 4); if (m.length >= 3) q.push({ type: "match", items: m, lesson: m[0]._ctx.les }); }
     const n = review ? 15 : 11, chosen = wsample(pool, n);
     chosen.forEach((it, k) => { const hard = review && k >= n - 4; q.push(mkx(pickType(it, review), it, hard ? { hard: true } : null)); });
-    return showFirst(smooth(q));
+    return helpTricky(showFirst(smooth(q)));
   }
   function startNode(n) {
     if (n.kind === "dialogue") return startDialogue(n);
@@ -2827,7 +2897,7 @@
       const why = kind === "speak" && !S.speakOn ? "Speaking is off in More" : kind === "speak" && !canRecord() ? "This browser can't record" : roundPool(kind).length < ROUND_MIN ? `Needs ${ROUND_MIN} ${needs}` : "";
       return `<button class="mi-btn mi-btn--secondary text-button" data-round="${kind}"${why ? " disabled" : ""}><span>${label}${why ? ` <small class="text-caption">${why}</small>` : ""}</span></button>`;
     }).join("");
-    const rushShort = RUSH.need - rushPool().length;
+    const rushShort = RUSH.need - rushPool().length, tricky = trickyWords(), top = tricky.slice(0, TRICKY.round);
     app.innerHTML = `<h1 class="text-title">Daily test</h1>
       <div class="mi-card"><p class="text-body">Up to ${DAILY_LEN} questions picked from words you've learned. Words you get wrong come back sooner; words you know well come back less often (spaced repetition).</p>
       <p class="text-caption mi-muted">${learnedN} words learned · ${due} due for review today</p>
@@ -2839,13 +2909,14 @@
       <div class="mi-card"><h2 class="text-heading">Word rush</h2><p class="text-caption mi-muted">${rushShort > 0 ? `Learn ${rushShort} more short ${rushShort === 1 ? "word" : "words"} to unlock this 60-second game.` : "60 seconds, two answers. Get words right in a row to multiply your score."}${S.rush?.best ? ` Best: ${S.rush.best}.` : ""}</p>
       <button class="mi-btn mi-btn--secondary mi-btn--block text-button" id="rush" ${rushShort > 0 ? "disabled" : ""}>Play</button></div>
       <div class="mi-card"><h2 class="text-heading">${ICON.flame.replace('class="mi-icon"', 'class="mi-icon mi-icon--streak"')}${liveStreak()}-day streak</h2>${weekRow()}</div>
-      <div class="mi-card"><h2 class="text-heading">Practise weak words</h2><p class="text-caption mi-muted">A short round on the words you miss most.</p>
-      <button class="mi-btn mi-btn--secondary mi-btn--block text-button" id="weak" ${any ? "" : "disabled"}>Practise</button></div>
+      <div class="mi-card"><h2 class="text-heading">Tricky words</h2>${top.length ? `<p class="text-caption mi-muted">You have ${tricky.length} tricky ${tricky.length === 1 ? "word" : "words"}.${tricky.length > top.length ? ` These ${top.length} come first.` : ""} See each one again, then try an easy question and a harder one.</p>
+      ${top.map((it) => wordRow(it, it.en)).join("")}
+      <button class="mi-btn mi-btn--secondary mi-btn--block text-button mi-mt-3" id="tricky">Practise ${top.length === 1 ? "this word" : `these ${top.length} words`}</button>` : `<p class="text-caption mi-muted">None right now. If you keep missing a word, it will wait here with extra help.</p>`}</div>
       <div class="mi-card"><h2 class="text-heading">Last 14 tests</h2>${hist.length ? barChart(hist.map(([d, v]) => ({ pct: (v.score / (v.total || 1)) * 100, title: `${d}: ${v.score}/${v.total}`, tick: d.slice(8) })), "Daily test scores, last 14 tests") : `<p class="text-body mi-muted">No tests yet.</p>`}</div>`;
     document.getElementById("go").onclick = startDaily;
     app.querySelectorAll("[data-round]").forEach((b) => b.onclick = () => startRound(b.dataset.round));
     document.getElementById("rush").onclick = startRush;
-    document.getElementById("weak").onclick = () => { const q = buildReview(8, true); startRun({ mode: "practice", queue: q.length ? q : buildReview(8) }); };
+    if (top.length) document.getElementById("tricky").onclick = () => startRun({ mode: "practice", round: "tricky", queue: buildTricky() });
   }
 
   /* ───────────── Word rush: a 60-second arcade round on learned words ─────────────
@@ -3890,7 +3961,7 @@
     if (!document.hidden && syncFromStorage()) onExternalSync();
   });
   window.addEventListener("pagehide", interruptListen);
-  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { tapHtml, meaningHtml, learnedItems, listenPool, planListen, startListen, listenAct, leaveRun, playClip, stopAudio, units, nextSkill, okState, typedGrade, grade, save, liveStreak, markActive, finishRun, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, buildReview, buildLesson, altType, submit, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx, dlgTf, plain, enOverlap, numVal, picOpts, picClash, PIC_CLASH, wordRank, examplesFor, learnedWords, dueWords, roundPool, buildRound, startRound, renderRoute, buildTest, startTest, PHRASEBOOK, phraseItems, famList, famText, famFile, partQueue, partRoles, partClash, itemForIg, startRush, beginRush, rushPool, rushQuestion, rushScore, answerRush, okListenType, startRun, renderStep, metWords, tomorrowLine, sayPhrase, recallHint, MARKS, LEVELS, knownWords, newMarks, earContrasts, planEars, startEars, openEars, answerEars, finishEars, famPlays, voiceBtn, speakerBtn, playVoice, famKeep, famClips: () => famClips, isNew, endWelcome, showTip });
+  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { tapHtml, meaningHtml, learnedItems, listenPool, planListen, startListen, listenAct, leaveRun, playClip, stopAudio, units, nextSkill, okState, typedGrade, grade, save, liveStreak, markActive, finishRun, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, buildReview, buildLesson, altType, submit, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx, dlgTf, plain, enOverlap, numVal, picOpts, picClash, PIC_CLASH, wordRank, examplesFor, learnedWords, dueWords, roundPool, buildRound, startRound, renderRoute, buildTest, startTest, PHRASEBOOK, phraseItems, famList, famText, famFile, partQueue, partRoles, partClash, itemForIg, startRush, beginRush, rushPool, rushQuestion, rushScore, answerRush, okListenType, startRun, renderStep, metWords, tomorrowLine, sayPhrase, recallHint, MARKS, LEVELS, knownWords, newMarks, earContrasts, planEars, startEars, openEars, answerEars, finishEars, famPlays, voiceBtn, speakerBtn, playVoice, famKeep, famClips: () => famClips, isNew, endWelcome, showTip, isTricky, trickyWords, lookAlike, twinOf, trickyExample, helpTricky, buildTricky, buildPractice, okListenGap, gapSpots, shownSoFar });
   stampMarks();
   renderRoute();
   // The list of clips arrives just after the first screen: draw it again so its speakers can use them.
