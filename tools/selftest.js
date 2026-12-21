@@ -408,6 +408,7 @@ test("type what you hear: only voiced words or two-word phrases, right before th
   lessons.forEach((l) => { dbg.S.completed[l.id] = { times: 1, best: 80, date: "2026-01-01" }; });
   const sec = t.C.sections.find((s) => s.id === "family"), has = (f) => { for (let k = 0; k < 40; k++) if (f().some((e) => e.type === "listen-type")) return true; };
   assert.ok(has(() => dbg.buildReview(10))); ["practice", "review"].forEach((kind) => assert.ok(has(() => dbg.nodeQueue(sec, kind, sec.lessons)), kind));
+  assert.ok(dbg.itemForIg("A na m amụ Igbo maka na ọ bụ asụsụ nne m", "questions"), "story lines from reading lessons resolve");
 });
 
 test("type what you hear: nothing gives the word away before the answer, Can't listen now asks in text, the meaning comes after", () => {
