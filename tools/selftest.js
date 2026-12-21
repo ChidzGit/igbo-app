@@ -400,6 +400,14 @@ test("KPR-6: time zone 1 day ahead keeps streak and date; 2+ days ahead does not
   assert.strictEqual(yest.dbg.S.lastActive, "2026-12-15");
 });
 
+test("screen readers: Igbo is tagged in one place, and feedback goes to a live region that is always there", () => {
+  const set = [];
+  dbg.tagIgbo({ querySelectorAll: (q) => { assert.ok(q.startsWith(".mi-ig:not([lang]):not([aria-label])"), q); return [{ setAttribute: (k, v) => set.push(k + "=" + v) }]; } });
+  assert.deepStrictEqual(set, ["lang=ig"]);
+  assert.ok(/<\/main>\s*<div class="sr-only" id="say" role="status"/.test(read("index.html")), "#say sits outside #app");
+  assert.ok(!read("js/app.js").includes('foot.setAttribute("role"'), "the sheet is not a second live region");
+});
+
 test("grading: alternatives and same-English items are accepted, wrong answers and a missing dot are not", () => {
   const alt = items.find((i) => i.alt && i.alt.length);
   assert.strictEqual(dbg.typedGrade(alt, alt.ig), "strict");
