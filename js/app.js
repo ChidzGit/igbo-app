@@ -1565,6 +1565,9 @@
     stopAudio();
     announce("");
     bindStep(ex);
+    if (document.activeElement === document.body) { // the last Continue is gone: start keyboard and screen reader on the question
+      const q = app.querySelector(".mi-prompt") || app; q.setAttribute("tabindex", "-1"); q.focus({ preventScroll: true });
+    }
     showTip();
     // "Hear it first": auto-play once on new cards and speaking prompts.
     if (S.autoAudio && !R.state.recall && (ex.type === "intro" || ex.type === "speak" || ex.type === "mc-lhear" || ex.type === "listen-mc" || ex.type === "listen-tap" || ex.type === "listen-type" || ex.type === "listen-gap")) {
