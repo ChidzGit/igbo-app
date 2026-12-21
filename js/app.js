@@ -1454,7 +1454,7 @@
     if (ex.type === "match") {
       let sel = null;
       app.querySelectorAll(".mi-match .mi-choice").forEach((b) => b.onclick = () => {
-        if (b.classList.contains("is-matched")) return;
+        if (b.classList.contains("is-matched") || b.classList.contains("is-correct")) return;
         if (!sel || sel.dataset.side === b.dataset.side) {
           if (sel) sel.classList.remove("is-selected");
           sel = b; b.classList.add("is-selected"); return;
