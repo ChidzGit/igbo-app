@@ -334,6 +334,10 @@
   }
   // The totals and the daily test leave out a word that was only shown on a card.
   function learnedItems() { return allLessons.flatMap((x) => learnedOf(x.les).filter((it) => S.words[it._key]?.seen !== 0).map((it) => ({ it, x }))); }
+  // "Words learned" and "due" everywhere on screen: learned items without the alphabet.
+  function learnedWords() { return learnedItems().filter(({ x }) => !x.sec.reference); }
+  const dueOf = (it) => S.words[it._key]?.due || "0";
+  function dueWords() { return learnedWords().filter(({ it }) => dueOf(it) <= today()); }
 
   /* ───────────── exercise builders ───────────── */
   /* Plausible wrong answers. Candidates are always real curriculum items/tokens, ranked by
@@ -1097,16 +1101,38 @@
     return shuffle(q).slice(0, 14);
   }
   function buildReview(n, weakOnly) {
-    let pool = learnedItems();
+    let pool = learnedWords();
+    if (!pool.length) pool = learnedItems(); // only letters learned so far
     if (!pool.length) return [];
     const t = today();
     const score = ({ it }) => { const w = S.words[it._key]; if (!w) return -1; return (w.due <= t ? 0 : 10) + w.s + Math.random() * 2; };
     if (weakOnly) pool = pool.filter(({ it }) => (S.words[it._key]?.s ?? 0) <= 2);
-    const chosen = pool.slice().sort((a, b) => score(a) - score(b)).slice(0, n);
-    while (chosen.length < n && pool.length) chosen.push(pool[Math.floor(Math.random() * pool.length)]);
+    let chosen = shuffle(pool.slice().sort((a, b) => score(a) - score(b)).slice(0, n));
+    if (chosen.length > 1 && chosen.length < ROUND_MIN) chosen = chosen.concat(chosen).slice(0, n); // same order again, so never the same word twice in a row
     const pickT = typePicker();
-    return showFirst(shuffle(chosen).map(({ it, x }) => mk(pickT(it, x.les, true), it, x.sec, x.les)));
+    return showFirst(chosen.map(({ it, x }) => mk(pickT(it, x.les, true), it, x.sec, x.les)));
   }
+  /* Review rounds: up to DAILY_LEN different words, most overdue first. They run as practice, so the daily score never changes. */
+  const ROUND_MIN = 5;
+  const canRecord = () => !!(navigator.mediaDevices?.getUserMedia && window.MediaRecorder);
+  // The question types a word can take in a round of one kind. k: what has been shown.
+  const ROUND_TYPES = {
+    listen: (it, k) => [okListenMc(it) && "listen-mc", okListenTap(it) && k.fits("listen-tap", it, it._ctx.les) && "listen-tap"],
+    speak: (it) => [S.speakOn && canRecord() && notLetters(it) && hasAudio(it) && "speak"],
+    write: (it, k) => [notLetters(it) && typeOpts(it, k).type && "type"]
+  };
+  function roundPool(kind) {
+    if (kind === "mixed") return learnedWords();
+    const k = shownSoFar(); // a word not answered yet starts with its card and meaning, so it waits for a mixed round
+    return learnedWords().filter(({ it }) => answered(it._key)).map((w) => ({ ...w, types: ROUND_TYPES[kind](w.it, k).filter(Boolean) })).filter((w) => w.types.length);
+  }
+  function buildRound(kind, dueOnly) {
+    const pickT = typePicker(), strength = (it) => S.words[it._key]?.s ?? 0;
+    const words = shuffle(dueOnly ? dueWords() : roundPool(kind)).sort((a, b) => dueOf(a.it).localeCompare(dueOf(b.it)) || strength(a.it) - strength(b.it)).slice(0, DAILY_LEN);
+    return showFirst(words.map(({ it, x, types }) => mk(types ? pick(types, 1)[0] : pickT(it, x.les, true), it, x.sec, x.les)));
+  }
+  function startRound(kind, dueOnly) { startRun({ mode: "practice", round: kind, queue: buildRound(kind, dueOnly) }); }
+  const oneKind = () => !!R.round && R.round !== "mixed"; // listen, speak and write rounds keep their type
 
   /* ───────────── runner ───────────── */
   let R = null; // current run
@@ -1163,7 +1189,7 @@
       ex = R.queue[R.i];
     }
     if (!ex) return finishRun();
-    if (ex.item) vary(ex, R.queue.slice(0, R.i));
+    if (ex.item && !oneKind()) vary(ex, R.queue.slice(0, R.i));
     R.state = { answered: false };
     const flag = (it) => it && it.unsure ? flagHtml(true) : "";
     const listen = (it) => speakerBtn(it, true);
@@ -1370,6 +1396,7 @@
       if (recog) { try { recog.abort(); } catch (e) {} recog = null; }
     };
     document.getElementById("skip-speak").onclick = () => {
+      if (R.round === "speak" && !R.answered) return backTo(); // nothing done yet, so no results
       // Like Duolingo: skip speaking for the rest of this session.
       R.queue = R.queue.filter((q, k) => k <= R.i || q.type !== "speak");
       R.i++; renderStep();
@@ -1494,7 +1521,7 @@
     if (!ok && R.mode !== "daily" && R.mode !== "dialogue" && firstAttempt && !ex.reviewEx && !ex.extra) {
       if (!R.failed.some((f) => f.item === ex.item)) R.failed.push(ex);
       const at = Math.min(R.queue.length, R.i + 1 + 4 + Math.floor(Math.random() * 3));
-      R.queue.splice(at, 0, { type: altType(ex), item: ex.item, lesson: ex.lesson, letters: ex.letters, no: ex.no, reask: true, extra: true });
+      R.queue.splice(at, 0, { type: oneKind() ? ex.type : altType(ex), item: ex.item, lesson: ex.lesson, letters: ex.letters, no: ex.no, reask: true, extra: true });
     }
     if (!ok) R.missed.set(ex.item._key, ex.item);
     if (R.mode === "daily") R.firstTry[R.i] = ok;
@@ -1601,6 +1628,7 @@
     (les ? les.les.items : r.queue.flatMap((q) => q.item ? [q.item] : (q.items || []))).forEach((it) => { if (!seen.has(it._key)) { seen.add(it._key); words.push(it); } });
     const streak = liveStreak(), missed = [...r.missed.values()];
     const sec = les?.sec || units.get(r.node?.unitId);
+    const more = r.mode === "daily" || r.mode === "practice" ? Math.min(DAILY_LEN, dueWords().length) : 0;
     const context = [placeFor(sec?.id)?.name, les?.les.title || sec?.title].filter(Boolean).map(esc).join(" &nbsp; / &nbsp; ");
     document.body.classList.add("results");
     app.className = "";
@@ -1620,7 +1648,8 @@
       <p class="streak">${icon("fire")}${streak}-day streak</p>${weekRow()}
       ${unlocked ? `<p class="mi-unlocked text-body"><b>Next lesson unlocked:</b> ${esc(unlocked)}</p>` : ""}
       ${nextKey ? `<button class="gold" id="next-level">Next: Level ${nodeProgress(nextX.les).keys.indexOf(nextKey) + 1} · ${esc(levelName(nextKey))}${icon("go")}</button>` : ""}
-      <button class="${nextKey ? "wide" : "gold"}" id="done">${nextKey ? "Back to the town" : "Continue"}</button>
+      ${more ? `<button class="gold" id="review-more">Review ${more} more${icon("go")}</button>` : ""}
+      <button class="${nextKey || more ? "wide" : "gold"}" id="done">${nextKey ? "Back to the town" : "Continue"}</button>
       <p class="text-gloss mi-muted">${esc(cheer)}${extra ? " " + esc(extra) : ""}</p>
       ${missed.length ? `<div class="mi-card mi-card--rows"><h2 class="text-heading">Words to review</h2>${missed.map((it) => wordRow(it, it.en)).join("")}<button class="mi-btn mi-btn--secondary mi-btn--block text-button mi-mt-3" id="practise-missed">Practise these</button></div>` : ""}
       ${words.length ? `<div class="mi-card mi-card--rows"><h2 class="text-heading">Words from this ${r.mode === "lesson" ? "lesson" : "round"}</h2>${words.map((it) => wordRow(it, it.en)).join("")}</div>` : ""}
@@ -1628,7 +1657,8 @@
     window.scrollTo(0, 0);
     const nl = document.getElementById("next-level");
     if (nl) { nl.onclick = () => startLevel(nextX, nextKey); nl.focus({ preventScroll: true }); } else document.getElementById("done").focus({ preventScroll: true });
-    document.getElementById("done").onclick = () => go(r.mode === "daily" ? "daily" : "home");
+    document.getElementById("done").onclick = () => go(r.mode === "daily" || (r.round && curView === "daily") ? "daily" : "home");
+    if (more) document.getElementById("review-more").onclick = () => startRound("mixed", true);
     const pm = document.getElementById("practise-missed");
     if (pm) pm.onclick = () => startRun({ mode: "practice", queue: buildPractice(missed) });
   }
@@ -1951,7 +1981,7 @@
         data-pin="${p.id}" aria-pressed="${active}" aria-label="${esc(p.name)}, ${p.units.length} units${awake ? ", started" : ""}">
         <span class="gem">${icon(p.id)}</span><span class="tag">${p.id === "home" ? "Compound" : esc(p.name)}</span></button>`;
     }).join("");
-    const xp = S.xpByDay[today()] || 0;
+    const xp = S.xpByDay[today()] || 0, due = choose ? 0 : dueWords().length;
     let panel;
     if (choose) {
       const secs = selected.units.map((id) => units.get(id)).filter(Boolean);
@@ -1968,6 +1998,7 @@
         <h2>${esc(next.les.title)}</h2><div class="level">${levelMarks(next.les)} Level ${np.keys.indexOf(np.next) + 1} of ${np.total} <span>·</span> ${esc(levelName(np.next))}</div>
         <button class="gold" id="continue">Continue${icon("go")}</button>` :
         `<h2>All lessons complete</h2><button class="gold" data-route="units">Practise a lesson${icon("go")}</button>`}</div>
+        ${due ? `<button class="listen-row review-row" id="review">${icon("replay")}<span>Review ${due} word${due > 1 ? "s" : ""}${due > DAILY_LEN ? ` <small>${DAILY_LEN} at a time</small>` : ""}</span>${icon("right")}</button>` : ""}
         <div class="shortcuts">
           ${listenBtn(next?.sec || path[path.length - 1], "shortcut")}
           <button class="shortcut" data-route="units">${icon("list")}<span>All units<small>${doneCount(path.flatMap((s) => s.lessons))} lessons done</small></span>${icon("right")}</button>
@@ -1985,6 +2016,7 @@
       </div>`;
     if (!choose) {
       if (next) document.getElementById("continue").onclick = () => playSkill(next);
+      if (due) document.getElementById("review").onclick = () => startRound("mixed", true);
       if (S.seenVersion !== C.version) {
         app.insertAdjacentHTML("beforeend", `<details class="mi-card update"><summary>Curriculum v${esc(C.version)} · updated ${esc(C.updated)}</summary>
           <ul class="mi-list text-gloss">${(C.changelog?.[0]?.changes || []).map((c) => `<li>${esc(c)}</li>`).join("")}</ul>
@@ -2341,19 +2373,25 @@
   function viewDaily() {
     const hist = Object.entries(S.daily).sort().slice(-14);
     const dailyDone = S.daily[today()];
-    const learnedN = learnedItems().length;
-    const due = learnedItems().filter(({ it }) => (S.words[it._key]?.due || "0") <= today()).length;
+    const learnedN = learnedWords().length, due = dueWords().length, any = learnedItems().length; // letters alone also open the test
+    const rounds = [["mixed", "Mixed", "learned words"], ["listen", "Listen", "practised words with a recording"], ["speak", "Speak", "practised words with a recording"], ["write", "Write", "practised words you can type"]].map(([kind, label, needs]) => {
+      const why = kind === "speak" && !S.speakOn ? "Speaking is off in More" : kind === "speak" && !canRecord() ? "This browser can't record" : roundPool(kind).length < ROUND_MIN ? `Needs ${ROUND_MIN} ${needs}` : "";
+      return `<button class="mi-btn mi-btn--secondary text-button" data-round="${kind}"${why ? " disabled" : ""}><span>${label}${why ? ` <small class="text-caption">${why}</small>` : ""}</span></button>`;
+    }).join("");
     app.innerHTML = `<h1 class="text-title">Daily test</h1>
-      <div class="mi-card"><p class="text-body">${DAILY_LEN} questions picked from words you've learned. Words you get wrong come back sooner; words you know well come back less often (spaced repetition).</p>
+      <div class="mi-card"><p class="text-body">Up to ${DAILY_LEN} questions picked from words you've learned. Words you get wrong come back sooner; words you know well come back less often (spaced repetition).</p>
       <p class="text-caption mi-muted">${learnedN} words learned · ${due} due for review today</p>
       ${dailyDone ? `<p class="text-body">Today's score: <b>${dailyDone.score}/${dailyDone.total}</b>. You can retake it — your best score counts.</p>` : ""}
-      <button class="mi-btn mi-btn--block text-button" id="go" ${learnedN ? "" : "disabled"}>${dailyDone ? "Retake today's test" : "Start today's test"}</button>
-      ${learnedN ? "" : `<p class="text-caption mi-muted mi-mt-2">Complete your first lesson to unlock the daily test.</p>`}</div>
+      <button class="mi-btn mi-btn--block text-button" id="go" ${any ? "" : "disabled"}>${dailyDone ? "Retake today's test" : "Start today's test"}</button>
+      ${any ? "" : `<p class="text-caption mi-muted mi-mt-2">Complete your first lesson to unlock the daily test.</p>`}</div>
+      <div class="mi-card"><h2 class="text-heading">Practise your way</h2><p class="text-caption mi-muted">Up to ${DAILY_LEN} words, most overdue first. Your daily score stays the same.</p>
+      <div class="mi-rounds">${rounds}</div></div>
       <div class="mi-card"><h2 class="text-heading">${ICON.flame.replace('class="mi-icon"', 'class="mi-icon mi-icon--streak"')}${liveStreak()}-day streak</h2>${weekRow()}</div>
       <div class="mi-card"><h2 class="text-heading">Practise weak words</h2><p class="text-caption mi-muted">A short round on the words you miss most.</p>
-      <button class="mi-btn mi-btn--secondary mi-btn--block text-button" id="weak" ${learnedN ? "" : "disabled"}>Practise</button></div>
+      <button class="mi-btn mi-btn--secondary mi-btn--block text-button" id="weak" ${any ? "" : "disabled"}>Practise</button></div>
       <div class="mi-card"><h2 class="text-heading">Last 14 tests</h2>${hist.length ? barChart(hist.map(([d, v]) => ({ pct: (v.score / (v.total || 1)) * 100, title: `${d}: ${v.score}/${v.total}`, tick: d.slice(8) })), "Daily test scores, last 14 tests") : `<p class="text-body mi-muted">No tests yet.</p>`}</div>`;
     document.getElementById("go").onclick = startDaily;
+    app.querySelectorAll("[data-round]").forEach((b) => b.onclick = () => startRound(b.dataset.round));
     document.getElementById("weak").onclick = () => { const q = buildReview(8, true); startRun({ mode: "practice", queue: q.length ? q : buildReview(8) }); };
   }
 
@@ -2417,9 +2455,9 @@
   const WORD_PAGE = 60;
   let wordFilter = "all", wordQuery = "", wordShown = WORD_PAGE;
   function viewWords() {
-    const learnedSet = new Set(learnedItems().map((x) => x.it._key));
+    const learnedSet = new Set(learnedWords().map((x) => x.it._key));
     const rows = [];
-    C.sections.filter((sec) => !sec.reference).forEach((sec) => sec.lessons.forEach((les) => les.items.forEach((it) => rows.push({ it, sec, les }))));
+    C.sections.filter((sec) => !sec.reference).forEach((sec) => sec.lessons.forEach((les) => les.items.concat((les._sent || []).filter((it) => learnedSet.has(it._key))).forEach((it) => rows.push({ it, sec, les }))));
     const matches = () => {
       const list = rows.filter(({ it }) => {
         if (wordFilter === "learned") return learnedSet.has(it._key);
@@ -2477,7 +2515,7 @@
   function viewMore() {
     const days = []; for (let i = 13; i >= 0; i--) days.push(addDays(today(), -i));
     const max = Math.max(S.goal, ...days.map((d) => S.xpByDay[d] || 0));
-    const learned = learnedItems().length, total = Object.keys(itemIndex).length;
+    const words = Object.values(itemIndex).filter((v) => !v.section.reference), learned = learnedWords().length, total = words.length;
     const unsure = Object.values(itemIndex).filter((v) => v.item.unsure).length;
     const clips = Object.entries(AUDIO).sort((a, b) => a[0].localeCompare(b[0]));
     let backup = null; try { backup = localStorage.getItem(BACKUP_KEY); } catch (e) { /* storage blocked */ }
@@ -2496,7 +2534,7 @@
       <div class="mi-card"><h2 class="text-heading">${ICON.speaker}Sound</h2>
         <label class="mi-toggle text-body">Sound effects / auto-play audio<input type="checkbox" role="switch" id="auto-audio" ${S.autoAudio ? "checked" : ""}></label>
         <p class="text-caption mi-muted">Plays the native-speaker recording automatically on new words and speaking exercises ("hear it first"). You can always tap the speaker to play it yourself.
-        ${Object.values(itemIndex).filter((v) => audioFor(v.item)).length} of ${total} words have in-app audio; the rest link to Nkọwa okwu.</p></div>
+        ${words.filter((v) => audioFor(v.item)).length} of ${total} words have in-app audio; the rest link to Nkọwa okwu.</p></div>
       <div class="mi-card"><h2 class="text-heading">About the curriculum</h2>
         <p class="text-body">Version <b>${esc(C.version)}</b>, updated ${esc(C.updated)}. ${allLessons.length} lessons across ${C.sections.length} sections.</p>
         <p class="text-gloss">${flagHtml(false)} <b>${unsure}</b> words/phrases are flagged as <i>being checked</i> with a native speaker — see <code>QUESTIONS-FOR-PARENT.md</code>. They're still taught, but double-check them.</p>
@@ -2762,6 +2800,6 @@
     if (!document.hidden && syncFromStorage()) onExternalSync();
   });
   window.addEventListener("pagehide", interruptListen);
-  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { tapHtml, meaningHtml, learnedItems, listenPool, planListen, startListen, listenAct, leaveRun, playClip, stopAudio, units, nextSkill, okState, typedGrade, grade, save, liveStreak, markActive, finishRun, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, buildReview, buildLesson, altType, submit, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx, dlgTf, plain, enOverlap, numVal, picOpts, picClash, PIC_CLASH, wordRank, examplesFor });
+  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { tapHtml, meaningHtml, learnedItems, listenPool, planListen, startListen, listenAct, leaveRun, playClip, stopAudio, units, nextSkill, okState, typedGrade, grade, save, liveStreak, markActive, finishRun, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, buildReview, buildLesson, altType, submit, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx, dlgTf, plain, enOverlap, numVal, picOpts, picClash, PIC_CLASH, wordRank, examplesFor, learnedWords, dueWords, roundPool, buildRound, startRound, renderRoute });
   renderRoute();
 })();

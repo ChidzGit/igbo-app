@@ -635,6 +635,36 @@ test("daily test, practice, review and repeats show a sentence before asking it,
   for (let k = 0; k < 10; k++) assert.ok(t.dbg.buildReview(10).every((e) => e.type !== "intro"), "no cards for a learner with records");
 });
 
+test("review rounds: due words only, one type per round, no letters, no needless repeats, daily score untouched", () => {
+  const now = "2026-12-21T12:00:00", env = { navigator: { mediaDevices: { getUserMedia() {} } }, MediaRecorder: function () {} };
+  const t = load({}, null, { now, env }), { dbg } = t, S = dbg.S, on = (d) => "2026-12-" + d, keys = (q) => q.map((e) => e.item.ig);
+  const letters = C.sections.flatMap((s) => s.lessons).find((l) => l.type === "letters"), rest = lessons.filter((l) => l.type !== "letters").slice(0, 60);
+  const finish = (l) => { S.completed[l.id] = { times: 1, best: 80, date: "2026-11-01" }; };
+  finish(letters); letters.items.forEach((it) => { S.words[it.ig] = { s: 1, seen: 1, wrong: 0, due: on("01") }; });
+  assert.ok(dbg.buildReview(10).length, "letters are tested while nothing else is learned"); assert.strictEqual(dbg.dueWords().length, 0);
+  rest.forEach((l, n) => { finish(l); l.items.forEach((it, i) => { S.words[it.ig] = { s: 1 + i % 4, seen: 2, wrong: 0, due: n < 3 ? on("10") : n < 30 ? on("21") : on("22") }; }); });
+  const isLetter = new Set(letters.items.map((it) => it.ig)), late = new Set(rest.slice(0, 3).flatMap((l) => l.items.map((it) => it.ig)));
+  assert.strictEqual(dbg.dueWords().length, rest.slice(0, 30).flatMap((l) => l.items).length, "due today or earlier, letters left out");
+  const want = { listen: ["listen-mc", "listen-tap"], speak: ["speak"], write: ["type"] };
+  for (let k = 0; k < 20; k++) {
+    [dbg.buildReview(10), dbg.buildReview(8, true), dbg.buildRound("mixed"), dbg.buildRound("mixed", true)].forEach((q) => { assert.ok(q.length >= 8); assert.ok(q.every((e) => !isLetter.has(e.item.ig))); assert.strictEqual(new Set(keys(q)).size, q.length, "no word twice"); });
+    assert.ok(keys(dbg.buildRound("mixed", true)).every((w) => late.has(w)), "most overdue first");
+    Object.entries(want).forEach(([kind, types]) => { const q = dbg.buildRound(kind); assert.strictEqual(q.length, 10, kind); q.forEach((e, i) => { assert.ok(types.includes(e.type), kind + ": " + e.type); if (kind !== "write") assert.ok([e.item.ig, ...(e.item.alt || [])].some((w) => t.W.AUDIO[w]), "own recording"); assert.ok(!i || S.words[q[i - 1].item.ig].due <= S.words[e.item.ig].due); }); });
+  }
+  S.speakOn = false; assert.strictEqual(dbg.buildRound("speak").length, 0); S.speakOn = true;
+  assert.strictEqual(load({ [KEY]: JSON.stringify(S) }, null, { now }).dbg.roundPool("speak").length, 0, "no recorder, no speaking");
+  const one = rest[0].items[0].ig; delete S.words[one]; // an old save without a record: card first, and never in a one-type round
+  const q = dbg.buildRound("mixed", true), at = q.findIndex((e) => e.item.ig === one); assert.strictEqual(q[at].type, "intro");
+  Object.keys(want).forEach((kind) => assert.ok(!dbg.roundPool(kind).some((w) => w.it.ig === one)));
+  S.daily[on("21")] = { score: 3, total: 10 }; dbg.save();
+  dbg.startRound("write"); const R = dbg.R; dbg.submit(false, ""); assert.ok(R.queue.every((e) => e.type === "type"), "a mistake comes back as the same type");
+  dbg.finishRun(); assert.deepStrictEqual(JSON.parse(t.ls[KEY]).daily, { [on("21")]: { score: 3, total: 10 } });
+  const few = load({}, null, { now }), L = rest.find((l) => l.items.length >= 3); // three words: asked twice, never back to back
+  L.items.slice(3).forEach((it) => { few.dbg.S.words[it.ig] = { s: 0, seen: 0, wrong: 0, due: on("21") }; });
+  few.dbg.S.completed[L.id] = { times: 1, best: 80, date: "2026-11-01" }; L.items.slice(0, 3).forEach((it) => { few.dbg.S.words[it.ig] = { s: 1, seen: 1, wrong: 0, due: on("21") }; });
+  const small = keys(few.dbg.buildReview(10)); assert.strictEqual(small.length, 6); small.forEach((w, i) => assert.notStrictEqual(w, small[i - 1]));
+});
+
 test("data/sentences.js: valid shape, 3-8 words, no ig repeated in the curriculum or in itself", () => {
   const S = base.W.SENTENCES, ids = new Set(lessons.map((l) => l.id)), seen = new Set(lessons.flatMap((l) => l.items.map((i) => i.ig))); // curriculum only: `items` also holds the SENTENCES entries
   assert.ok(S && typeof S === "object");

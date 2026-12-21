@@ -973,7 +973,12 @@ body:has(.mi-pop) { overflow: hidden; }
 .shortcut:first-child { width: 56%; }
 .shortcut:last-child { width: 44%; }
 .shortcut span, .listen-row span { min-width: 0; }
+.mi-rounds { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); margin-top: var(--space-3); }
+.mi-rounds .mi-btn { height: auto; padding: var(--space-2); }
+.mi-rounds small { display: block; text-transform: none; letter-spacing: 0; }
 .listen-row { width: 100%; justify-content: flex-start; gap: 10px; padding: 4px 12px; min-height: 52px; margin-bottom: 10px; border: 1px solid var(--edge); border-radius: 6px; background: var(--indigo-soft); color: var(--ink); font-size: 15px; text-align: left; }
+.review-row { min-height: 44px; margin: 8px 0 0; }
+@media (max-width: 600px) and (orientation: portrait) { .world:has(.review-row) .land { min-height: 0; height: calc(var(--h) - 44px); } } /* room for the row, so Home still fits */
 .listen-row .icon { color: var(--indigo); }
 .listen-row .icon:last-child { width: 17px; margin-left: auto; }
 .listen-row span { display: flex; flex-wrap: wrap; gap: 0 12px; align-items: center; }
