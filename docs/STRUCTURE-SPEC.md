@@ -268,6 +268,7 @@ Counts: GUIDES 60 units (all non-reference units, 5 key phrases each, 33 key phr
 
 ### Show, then ask (17 Dec 2026)
 - Every new item of a level is shown on a card (`intro`) before anything asks for it. New = never answered, here or under the same spelling in another lesson. An item already answered elsewhere keeps its recognition question.
+- **Meet is gentle:** no typing, no sentences from outside the lesson, wrong options are items already shown when there are enough, and mistakes add at most 3 questions (no "Let's review what you missed!" round). Every miss is carried to the next level. No run opens with a speaking question.
 - The first question on it is recognition (`mc-ig2en`, `mc-en2ig` or `listen-mc`). Building, typing and speaking come later.
 - At most two items wait for their first question, so there are never more than two cards in a row. The "harder" headings give way to two phrase cards.
 - Cards are not questions: the counter at the top skips them. A level has 8 to 15 questions, and cards plus questions stay at 15 or fewer. Reading lessons have 5 sentences and only ask for the meaning, so some of their levels have 5 questions.
@@ -290,7 +291,7 @@ Counts: GUIDES 60 units (all non-reference units, 5 key phrases each, 33 key phr
 
 | Duolingo pattern | In our app? | Action |
 |---|---|---|
-| Lessons are mostly sentences (word -> phrase -> sentence ladder) | Partly: Recap >= 4 and Meet/Build >= 2 sentence exercises (median share Build 36%, Recap 46%) | **Done**: aims for Build 50%, Recap 60%, with no minimum (see "Teach before test"); single-word HARD items become sentences; optional `data/sentences.js` is used first |
+| Lessons are mostly sentences (word -> phrase -> sentence ladder) | Partly: Recap >= 4 and Meet/Build >= 2 sentence exercises (median share Build 36%, Recap 46%) | **Done**: aims for Build 50%, Recap 60%, none in Meet, with no minimum (see "Teach before test"); single-word HARD items become sentences; optional `data/sentences.js` is used first |
 | New words inside a translate exercise, no teaching screen (NEW WORD) | No, on purpose: a card first (see "Show, then ask") | none |
 | 12 items + 3 HARD, "make it harder" gear change, cap 15 | Yes | none |
 | NEW PATTERN (inductive grammar) | Yes, but rare (6 lessons) | Needs hand-written `pattern` data (content work), not built |
