@@ -41,7 +41,7 @@
     chat: svg('<path d="M4 5h11a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H9l-4 3.5V14a2 2 0 0 1-1-1.7V7a2 2 0 0 1 1-2z"/><path d="M19 9h1a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1v3l-3-3h-5"/>'),
     book: svg('<path d="M4 19V5a2 2 0 0 1 2-2h14v16H6a2 2 0 0 0-2 2z"/><path d="M8 7h8"/>')
   };
-  const flagHtml = (full) => `<span class="mi-flag text-label" title="Waiting for a native speaker to confirm"${full ? "" : ' aria-label="Being checked"'}>⚑${full ? " being checked" : ""}</span>`;
+  const flagHtml = (full, said) => `<span class="mi-flag text-label" title="Waiting for a native speaker to confirm"${full ? "" : ' aria-label="Being checked"'}>⚑${full ? said ? " family answered" : " being checked" : ""}</span>`;
   // Last 7 days as a streak row: a day counts when any XP was earned on it.
   function weekRow() {
     const names = ["S", "M", "T", "W", "T", "F", "S"], t = today();
@@ -150,11 +150,12 @@
     if (a) return `<button type="button" class="mi-speaker" data-audio="${esc(a.file)}" title="Play native speaker audio" aria-label="Play ${esc(it.ig)}">${ICON.speaker}</button>${badge ? `<span class="mi-badge mi-badge--native text-label" title="Recorded by a native speaker">native speaker</span>` : ""}`;
     return `<a class="mi-speaker mi-speaker--link" href="${listenUrl(it.ig)}" target="_blank" rel="noopener" title="Hear it on Nkọwa okwu" aria-label="Hear ${esc(it.ig)} on Nkọwa okwu (opens a new tab)">${ICON.speaker}</a>`;
   }
+  const famSaid = (it) => /^(yes|diff)$/.test(S.family?.[it.ig]?.v);
   // WordRow: Igbo + flag, English (· section), optional strength meter, speaker.
   function wordRow(it, sub, strength, opens) { // opens: the text is a button for the word's detail view
     const side = (strength === undefined ? "" : `<span class="mi-strength" title="Strength ${strength}/5" aria-label="Strength ${strength} of 5">${[1, 2, 3, 4, 5].map((n) => `<i class="${n <= strength ? "is-on" : ""}"></i>`).join("")}</span>`) + speakerBtn(it, false);
     const p = opens ? "span" : "p", main = opens ? `button type="button" data-word="${esc(it._key)}" aria-haspopup="dialog"` : "div";
-    return `<div class="mi-word-row"><${main} class="mi-word-row-main"><${p} class="mi-word-row-ig mi-ig text-option">${esc(it.ig)}${it.unsure ? " " + flagHtml(false) : ""}</${p}><${p} class="mi-word-row-en text-caption">${esc(sub)}</${p}></${opens ? "button" : "div"}><div class="mi-word-row-side">${side}</div></div>`;
+    return `<div class="mi-word-row"><${main} class="mi-word-row-main"><${p} class="mi-word-row-ig mi-ig text-option">${esc(it.ig)}${it.unsure ? " " + flagHtml(famSaid(it), true) : ""}</${p}><${p} class="mi-word-row-en text-caption">${esc(sub)}</${p}></${opens ? "button" : "div"}><div class="mi-word-row-side">${side}</div></div>`;
   }
   document.addEventListener("click", (e) => {
     const b = e.target.closest && e.target.closest("button[data-audio]");
@@ -195,7 +196,9 @@
     return o(d) && n(d.xp) && o(d.completed) && o(d.words) && ["streak", "goal"].every((k) => d[k] === undefined || n(d[k])) && (d.goal === undefined || d.goal > 0)
       && each(d.words, (w) => o(w) && Number.isInteger(w.s) && w.s >= 0 && w.s <= 5) && each(d.completed, o) && each(d.nodes, o)
       && each(d.levels, (l) => o(l) && o(l.r) && (l.carry === undefined || Array.isArray(l.carry)))
-      && each(d.daily, (x) => o(x) && n(x.score) && n(x.total)) && each(d.xpByDay, n);
+      && each(d.daily, (x) => o(x) && n(x.score) && n(x.total)) && each(d.xpByDay, n)
+      && each(d.family, (a) => o(a) && ["yes", "diff", "unsure"].includes(a.v) && (a.alt === undefined || (typeof a.alt === "string" && a.alt.length <= 200)) && (a.date === undefined || /^\d{4}-\d\d-\d\d$/.test(a.date)))
+      && Object.keys(d.family || {}).every((k) => k.length <= 200) && each(d.familyAt, (k) => typeof k === "string" && k.length <= 200);
   }
   function parseState(raw) {
     if (!raw) return null;
@@ -1399,28 +1402,30 @@
       d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
     return 1 - d[a.length][b.length] / Math.max(a.length, b.length);
   }
-  function bindSpeak(ex) {
+  // family: { done(blob), failed() } from the family check. Then it only records: no run, no grading, no speech recognition.
+  function bindSpeak(ex, family) {
     const mic = document.getElementById("mic"), status = document.getElementById("mic-status"), out = document.getElementById("speak-result");
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     let rec = null, recog = null, chunks = [], heard = [], recording = false, starting = false, disposed = false;
-    let stream = null, autoFailed = !SR || !S.speakAuto, maxTimer = null, endTimer = null, recSession = 0;
+    let stream = null, autoFailed = !!family || !SR || !S.speakAuto, maxTimer = null, endTimer = null, recSession = 0;
     const clearTimers = () => { clearTimeout(maxTimer); maxTimer = null; clearTimeout(endTimer); endTimer = null; };
     const releaseMic = () => { if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; } };
     const resetMicUi = () => { recording = false; mic.classList.remove("is-recording"); mic.innerHTML = ICON.mic; mic.setAttribute("aria-label", "Record"); };
-    R.stopMic = () => {
+    (family || R).stopMic = () => {
       disposed = true; recording = false; recSession++;
       clearTimers();
       if (rec) { rec.onstop = null; rec.onerror = null; try { if (rec.state !== "inactive") rec.stop(); } catch (e) {} rec = null; }
       releaseMic();
       if (recog) { try { recog.abort(); } catch (e) {} recog = null; }
     };
-    document.getElementById("skip-speak").onclick = () => {
+    if (!family) document.getElementById("skip-speak").onclick = () => {
       if (R.round === "speak" && !R.answered) return backTo(); // nothing done yet, so no results
       // Like Duolingo: skip speaking for the rest of this session.
       R.queue = R.queue.filter((q, k) => k <= R.i || q.type !== "speak");
       R.i++; renderStep();
     };
     const selfGrade = (note, prefix) => {
+      if (family) return family.failed();
       out.innerHTML = `${note ? `<p class="text-caption mi-center">${note}</p>` : ""}${prefix || ""}
         <p class="text-gloss mi-center">Compare with the native speaker. How did you do?</p>
         <div class="mi-btnrow"><button class="mi-btn mi-btn--secondary text-button" id="sg-no">Needs practice</button><button class="mi-btn text-button" id="sg-yes">I said it well</button></div>`;
@@ -1435,6 +1440,7 @@
       const mime = rec?.mimeType || "";
       rec = null;
       if (errNote) { status.textContent = "Tap the mic to try again."; return selfGrade(errNote); }
+      if (family) return chunks.length ? family.done(new Blob(chunks, { type: mime })) : family.failed();
       // Original / You: two SpeakerButtons instead of a native <audio controls> bar.
       const own = chunks.length ? URL.createObjectURL(new Blob(chunks, { type: mime })) : "";
       const playback = own ? `<div class="mi-playback">
@@ -1455,7 +1461,7 @@
       selfGrade(playback ? "Play yourself back:" : "", playback);
     };
     mic.onclick = async () => {
-      if (R.state.answered || starting) return;
+      if (R?.state.answered || starting) return;
       if (recording) {
         clearTimers();
         try { recog && recog.stop(); } catch (e) {}
@@ -2573,6 +2579,9 @@
         <div class="mi-field"><label class="text-body" for="goal">Daily XP goal</label>
           <span class="mi-select-wrap"><select class="mi-select text-body" id="goal">${[10, 20, 30, 50, 80].map((g) => `<option value="${g}" ${g === S.goal ? "selected" : ""}>${g} XP</option>`).join("")}</select></span></div>
       </div>
+      <div class="mi-card"><h2 class="text-heading">${ICON.chat}Family check</h2>
+        <p class="text-body">Ask a relative who speaks Igbo to check words and record how they say them.</p>
+        <button class="mi-btn mi-btn--secondary mi-btn--block text-button" data-route="family">Open family check</button></div>
       <div class="mi-card"><h2 class="text-heading">${ICON.mic}Speaking</h2>
         <label class="mi-toggle text-body">Include speaking exercises in lessons and the daily test<input type="checkbox" role="switch" id="speak-on" ${S.speakOn ? "checked" : ""}></label>
         <p class="text-caption mi-muted">You'll record yourself, play it back, and compare with a native speaker. ${S.speakAuto ? "If your browser can recognise Igbo speech, it also checks you automatically." : "Automatic checking isn't available in this browser, so you grade yourself."}</p>
@@ -2670,6 +2679,188 @@
         if (save(() => { S = defaults(); }, { replace: true, rollback: true })) { refreshStats(); go("home"); }
       }
     };
+  }
+
+  /* ───────────── family check: a relative says whether each word is right, and can record it ─────────────
+     Answers: S.family[ig] = { v: "yes"|"diff"|"unsure", alt?, date }; S.familyAt[mode] = the word on screen when they stopped.
+     Recordings: IndexedDB on this device only. Nothing here changes a lesson or clears a ⚑: a person reviews the answers. */
+  const FAM_V = { yes: "That's right", diff: "We say it differently", unsure: "Not sure" };
+  const FAM_LISTS = { unsure: "Words being checked", audio: "Words with no recording" };
+  let fam = null, famClips = new Set(), famStore = true; // fam: { mode, list, i, stopMic } while a word is open
+  // Words from the learner's current, earlier and already started units first, then the rest, in course order.
+  function famList(mode) {
+    const next = nextSkill(), at = next ? path.indexOf(next.sec) : path.length;
+    const secs = [...path, ...C.sections.filter((s) => !path.includes(s))];
+    const later = (s) => path.indexOf(s) > at && !s.lessons.some((l) => learnedOf(l).length);
+    return [...secs.filter((s) => !later(s)), ...secs.filter(later)].flatMap((s) => s.lessons.flatMap((l) => l.items))
+      .filter((it) => mode === "audio" ? !audioFor(it) : it.unsure);
+  }
+  const famHandled = (mode, it) => mode === "audio" ? famClips.has(it.ig) : !!S.family?.[it.ig];
+  // Resolves only once the transaction is on disk, so a full device is reported and the old clip stays.
+  const famDb = (mode, fn) => new Promise((res, rej) => {
+    const q = indexedDB.open("mmuta-igbo-family", 1);
+    q.onupgradeneeded = () => q.result.createObjectStore("clips");
+    q.onerror = () => rej(q.error);
+    q.onsuccess = () => {
+      const db = q.result;
+      try {
+        const t = db.transaction("clips", mode), r = fn(t.objectStore("clips"));
+        t.oncomplete = () => { db.close(); res(r.result); };
+        t.onabort = () => { db.close(); rej(t.error); };
+      } catch (e) { db.close(); rej(e); }
+    };
+  });
+  // Rows for QUESTIONS-FOR-PARENT.md. Markdown signs and line breaks in an answer must not break the table.
+  function famText(answers, clips) {
+    const cell = (s) => String(s ?? "").replace(/\s+/g, " ").trim().replace(/[\\`*_[\]<>|]/g, "\\$&");
+    const said = (ig, a) => a.alt || (clips.has(ig) ? "(recorded)" : "");
+    return ["| Igbo in the app | English in the app | Verdict | Their version |", "|---|---|---|---|",
+      ...Object.entries(answers).map(([ig, a]) => `| ${[ig, itemIndex[ig]?.item.en, FAM_V[a.v], said(ig, a)].map(cell).join(" | ")} |`)].join("\n");
+  }
+  // The number keeps àkwá and ákwà apart once their marks are gone; the English says which is which.
+  function famFile(n, ig, type) {
+    const slug = (s) => plain(s).replace(/[^a-z]+/g, "-").slice(0, 40).replace(/^-|-$/g, "");
+    const ext = /mp4|aac/.test(type) ? "m4a" : /ogg/.test(type) ? "ogg" : "webm";
+    return [String(n).padStart(3, "0"), slug(ig), slug(itemIndex[ig]?.item.en ?? "")].filter(Boolean).join("-") + "." + ext;
+  }
+  function viewFamily() {
+    famIntro();
+    famDb("readonly", (s) => s.getAllKeys()).then((keys) => { famClips = new Set(keys); famStore = true; }, () => { famStore = false; })
+      .then(() => { if (!fam && document.getElementById("fam-intro")) famIntro(); });
+  }
+  function famIntro(note) {
+    fam = null;
+    document.body.classList.remove("in-lesson");
+    const answers = S.family || {}, n = Object.keys(answers).length;
+    const list = (mode) => {
+      const l = famList(mode), done = l.filter((it) => famHandled(mode, it)).length;
+      return `<button class="mi-choice text-option mi-mt-3" data-fam="${mode}"><span class="mi-choice-text">${FAM_LISTS[mode]}<br><span class="text-caption mi-muted">${done} of ${l.length} ${mode === "audio" ? "recorded" : "answered"}</span></span></button>`;
+    };
+    app.innerHTML = `<button class="mi-link text-button" id="back">${ICON.back}Back</button>
+      <h1 class="text-title" id="fam-intro">Family check</h1>
+      ${note ? `<p class="mi-inset text-body" role="status">${esc(note)}</p>` : ""}
+      <div class="mi-card"><p class="text-body">Hand the phone to someone in your family who speaks Igbo. They see one word at a time and say if it is right.</p>
+        <p class="text-gloss">Stop whenever you like. It carries on from the same word next time.</p>
+        ${list("unsure")}${list("audio")}</div>
+      <div class="mi-card"><h2 class="text-heading">Send the answers on</h2>
+        <p class="text-gloss">Answers do not change the lessons by themselves. Someone reads them first.</p>
+        <button class="mi-btn mi-btn--block text-button" id="fam-share" ${n ? "" : "disabled"}>Share answers (${n})</button>
+        <button class="mi-btn mi-btn--secondary mi-btn--block text-button mi-mt-3" id="fam-export" ${famClips.size ? "" : "disabled"}>Export recordings (${famClips.size})</button>
+        <div id="fam-out"></div></div>
+      <div class="mi-card"><h2 class="text-heading">${ICON.lock}Private</h2>
+        <p class="text-gloss">${famStore ? "Recordings stay in this browser on this device. They are never uploaded and are not in your progress backup, so export them to keep a copy." : "This browser can't keep recordings here. Answers still work."}</p>
+        <p class="text-gloss">Answers are saved with your progress. They leave this device only if you share them or export a backup.</p></div>`;
+    document.getElementById("back").onclick = () => backTo("more");
+    app.querySelectorAll("[data-fam]").forEach((b) => b.onclick = () => {
+      const mode = b.dataset.fam, l = famList(mode), at = l.findIndex((it) => it.ig === S.familyAt?.[mode]);
+      famWord(mode, l, at >= 0 ? at : Math.max(0, l.findIndex((it) => !famHandled(mode, it))));
+    });
+    document.getElementById("fam-share").onclick = async () => {
+      const text = famText(answers, famClips);
+      if (navigator.share) {
+        try { return await navigator.share({ title: "Igbo family check", text }); } catch (e) { if (e.name === "AbortError") return; }
+      }
+      try { await navigator.clipboard.writeText(text); toast("Answers copied. Paste them into a message."); } catch (e) {
+        const out = document.getElementById("fam-out");
+        if (!out) return;
+        out.innerHTML = `<label class="text-gloss" for="fam-text">Copy this text:</label><textarea class="mi-input text-caption" id="fam-text" readonly></textarea>`;
+        const ta = document.getElementById("fam-text"); ta.value = text; ta.focus(); ta.select();
+      }
+    };
+    document.getElementById("fam-export").onclick = async (e) => {
+      const b = e.currentTarget, keys = [...famClips];
+      b.disabled = true;
+      try {
+        for (let i = 0; i < keys.length && b.isConnected; i++) {
+          b.textContent = `Saving ${i + 1} of ${keys.length}…`;
+          const clip = await famDb("readonly", (s) => s.get(keys[i]));
+          if (!clip) continue; // deleted in another tab
+          const a = document.createElement("a"); a.href = URL.createObjectURL(clip); a.download = famFile(i + 1, keys[i], clip.type); a.click();
+          setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+          await new Promise((r) => setTimeout(r, 800)); // browsers drop downloads that start together
+        }
+        if (b.isConnected) toast("Check your downloads. If some are missing, allow several downloads and try again.");
+      } catch (err) { toast("The recordings could not be read. Try again."); }
+      b.disabled = false; b.textContent = `Export recordings (${keys.length})`;
+    };
+  }
+  function famWord(mode, list, i) {
+    fam?.stopMic?.(); stopAudio();
+    const it = list[i];
+    if (!it) {
+      save(() => { if (S.familyAt) delete S.familyAt[mode]; });
+      const left = list.filter((x) => !famHandled(mode, x)).length;
+      famIntro(left ? `That's the end of the list. ${left} skipped. Open it again to go back to them.` : "That's every word in this list. Daalụ!");
+      return app.focus({ preventScroll: true });
+    }
+    const me = fam = { mode, list, i }, a = S.family?.[it.ig];
+    if (S.familyAt?.[mode] !== it.ig) save(() => { S.familyAt = { ...S.familyAt, [mode]: it.ig }; });
+    document.body.classList.add("in-lesson");
+    app.innerHTML = `<div class="mi-runner">
+      <div class="mi-runner-top"><button class="mi-close" id="fam-stop" aria-label="Stop family check">${ICON.close}</button><div class="mi-pbar" role="progressbar" aria-label="Words seen" aria-valuenow="${i + 1}" aria-valuemin="0" aria-valuemax="${list.length}"><i style="width:${((i + 1) / list.length) * 100}%"></i></div><span class="mi-count text-caption">${i + 1}/${list.length}</span></div>
+      <div class="mi-runner-body"><h1 class="mi-prompt text-title" tabindex="-1">Is this how you say it?</h1>
+        <div class="mi-card mi-intro"><div class="mi-intro-word"><span class="mi-ig text-word" lang="ig">${esc(it.ig)}</span>${audioFor(it) ? speakerBtn(it, false) : ""}</div>
+          <p class="mi-intro-gloss text-option">${esc(it.en)}</p>${audioFor(it) ? "" : `<p class="text-caption mi-muted">The app has no recording of this yet.</p>`}</div>
+        <div class="mi-choices mi-mt-3">${Object.keys(FAM_V).map((v) => `<button class="mi-choice text-option${a?.v === v ? " is-selected" : ""}" data-fv="${v}" ${v === "diff" ? `aria-expanded="${a?.v === v}" aria-controls="fam-diff"` : `aria-pressed="${a?.v === v}"`}>${FAM_V[v]}</button>`).join("")}</div>
+        <div id="fam-diff" class="mi-mt-3" ${a?.v === "diff" ? "" : "hidden"}><label class="text-body" for="fam-alt">How do you say it?</label>
+          <textarea class="mi-input mi-ig text-option" id="fam-alt" lang="ig" maxlength="200" placeholder="Type in Igbo…" autocomplete="off" autocapitalize="off" spellcheck="false">${esc(a?.alt)}</textarea>
+          <div class="mi-keys" aria-label="Igbo letters">${["ị", "ọ", "ụ", "ṅ", "Ị", "Ọ", "Ụ", "'"].map((k) => `<button class="mi-key mi-ig text-option" data-k="${k}" aria-label="Insert ${k}">${k}</button>`).join("")}</div>
+          <button class="mi-btn mi-btn--block text-button mi-mt-3" id="fam-save">Save and go on</button></div>
+        <div class="mi-speak-area">${famStore ? `<h2 class="text-heading">Record how you say it</h2><p class="text-caption mi-muted">Kept on this device only. Never uploaded.</p>
+          <button class="mi-mic" id="mic" aria-label="Record">${ICON.mic}</button><p class="text-caption mi-muted" id="mic-status" role="status">Tap the mic, say it, then tap stop.</p>` : `<p class="text-caption mi-muted">This browser can't keep recordings here. Answers still work.</p>`}</div>
+        <div class="mi-speak-result" id="speak-result"></div></div>
+      <div class="mi-sheet"><div class="mi-btnrow"><button class="mi-btn mi-btn--secondary text-button" id="fam-prev" ${i ? "" : "disabled"}>Previous</button><button class="mi-btn mi-btn--secondary text-button" id="fam-next">${famHandled(mode, it) ? "Next" : "Skip"}</button></div></div>
+    </div>`;
+    window.scrollTo(0, 0);
+    app.querySelector("h1").focus({ preventScroll: true });
+    const $ = (id) => document.getElementById(id), ta = $("fam-alt");
+    const status = (t) => { if (fam === me) $("mic-status").textContent = t; };
+    const put = (v, alt) => save(() => { S.family = { ...S.family, [it.ig]: { v, ...(alt ? { alt } : {}), date: today() } }; }, { rollback: true });
+    const typed = () => ta.value.trim();
+    const recording = () => { const on = !!$("mic")?.classList.contains("is-recording"); if (on) toast("Tap stop to finish the recording first."); return on; };
+    // Forward goes to the next word still to do. Text typed but not saved is kept, never dropped.
+    const leave = (then) => { if (recording() || (!$("fam-diff").hidden && typed() && typed() !== (a?.alt || "") && !put("diff", typed()))) return; then(); };
+    const onward = () => { const n = list.findIndex((x, k) => k > i && !famHandled(mode, x)); famWord(mode, list, n < 0 ? list.length : n); };
+    $("fam-stop").onclick = () => leave(() => { me.stopMic?.(); stopAudio(); famIntro(); app.focus({ preventScroll: true }); });
+    $("fam-prev").onclick = () => leave(() => famWord(mode, list, i - 1));
+    $("fam-next").onclick = () => leave(onward);
+    app.querySelectorAll("[data-fv]").forEach((b) => b.onclick = () => {
+      if (b.dataset.fv === "diff") { const p = $("fam-diff"); p.hidden = !p.hidden; b.setAttribute("aria-expanded", !p.hidden); if (!p.hidden) ta.focus(); }
+      else if (!recording() && put(b.dataset.fv)) onward();
+    });
+    app.querySelectorAll(".mi-key").forEach((b) => b.onclick = () => { if (ta.value.length < 200) ta.setRangeText(b.dataset.k, ta.selectionStart, ta.selectionEnd, "end"); ta.focus(); });
+    ta.onkeydown = (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); $("fam-save").click(); } };
+    $("fam-save").onclick = () => {
+      if (recording()) return;
+      if (!typed() && !famClips.has(it.ig)) { toast("Type it, or record it below."); return ta.focus(); }
+      if (put("diff", typed())) onward();
+    };
+    if (!famStore) return;
+    const showClip = async () => {
+      let clip = null;
+      try { clip = await famDb("readonly", (s) => s.get(it.ig)); } catch (e) { status("The recording could not be read."); }
+      if (fam !== me || $("mic").classList.contains("is-recording")) return;
+      if (me.url) URL.revokeObjectURL(me.url);
+      me.url = clip ? URL.createObjectURL(clip) : "";
+      $("speak-result").innerHTML = clip ? `<div class="mi-playback"><div class="mi-playback-item"><button type="button" class="mi-speaker" data-audio="${esc(me.url)}" aria-label="Play your recording">${ICON.speaker}</button><span class="text-caption mi-muted">Play</span></div></div>
+        <div class="mi-btnrow"><button class="mi-btn mi-btn--secondary text-button" id="fam-redo">Record again</button><button class="mi-btn mi-btn--secondary text-button" id="fam-del">Delete</button></div>` : "";
+      $("fam-next").textContent = famHandled(mode, it) ? "Next" : "Skip";
+      if (!clip) return;
+      $("fam-redo").onclick = () => { $("mic").click(); $("mic").focus(); };
+      $("fam-del").onclick = () => confirmBox("Delete this recording?", "It is only on this device, so it can't be brought back.", "Delete", async () => {
+        try { await famDb("readwrite", (s) => s.delete(it.ig)); famClips.delete(it.ig); status("Recording deleted."); } catch (e) { status("The recording could not be deleted. Try again."); }
+        if (fam === me) { stopAudio(); showClip(); $("mic").focus(); }
+      });
+    };
+    me.failed = () => { status("That didn't record. Check that the browser may use the microphone, then try again."); showClip(); };
+    me.done = async (blob) => {
+      try { await famDb("readwrite", (s) => s.put(blob, it.ig)); famClips.add(it.ig); status("Recording kept on this device."); } catch (e) {
+        status(e?.name === "QuotaExceededError" ? "This device is out of space, so the recording was not kept." : "The recording could not be kept. Try again.");
+      }
+      showClip();
+    };
+    bindSpeak({ item: it }, me);
+    showClip();
   }
 
   /* ───────────── installable app (PWA) ───────────── */
@@ -2788,7 +2979,7 @@
   }
 
   /* ───────────── router ───────────── */
-  const views = { home: viewHome, daily: viewDaily, words: viewWords, letters: viewLetters, more: viewMore };
+  const views = { home: viewHome, daily: viewDaily, words: viewWords, letters: viewLetters, more: viewMore, family: viewFamily };
   let curView = null;
   // Keep scroll and open panels with the browser entry, separate from saved progress.
   function remember(listen) { // listen: the unit whose Listen and speak button gets focus back
@@ -2836,10 +3027,10 @@
     const tab = Object.hasOwn(views, name) ? name : phrases || name === "phrasebook" ? "more" : "home";
     showEl?.remove();
     closeSheet(true);
-    stopAudio();
+    stopAudio(); fam?.stopMic?.(); fam = null;
     document.body.classList.remove("in-lesson", "results");
     document.querySelectorAll(".tab").forEach((b) => {
-      if (b.dataset.nav === tab) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+      if (b.dataset.nav === (tab === "family" ? "more" : tab)) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
     });
     app.className = choose ? "select-in" : place || unit ? "enter-in" : "";
     window.scrollTo(0, 0);
@@ -2922,6 +3113,6 @@
     if (!document.hidden && syncFromStorage()) onExternalSync();
   });
   window.addEventListener("pagehide", interruptListen);
-  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { tapHtml, meaningHtml, learnedItems, listenPool, planListen, startListen, listenAct, leaveRun, playClip, stopAudio, units, nextSkill, okState, typedGrade, grade, save, liveStreak, markActive, finishRun, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, buildReview, buildLesson, altType, submit, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx, dlgTf, plain, enOverlap, numVal, picOpts, picClash, PIC_CLASH, wordRank, examplesFor, learnedWords, dueWords, roundPool, buildRound, startRound, renderRoute, buildTest, startTest, PHRASEBOOK, phraseItems });
+  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { tapHtml, meaningHtml, learnedItems, listenPool, planListen, startListen, listenAct, leaveRun, playClip, stopAudio, units, nextSkill, okState, typedGrade, grade, save, liveStreak, markActive, finishRun, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, buildReview, buildLesson, altType, submit, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx, dlgTf, plain, enOverlap, numVal, picOpts, picClash, PIC_CLASH, wordRank, examplesFor, learnedWords, dueWords, roundPool, buildRound, startRound, renderRoute, buildTest, startTest, PHRASEBOOK, phraseItems, famList, famText, famFile });
   renderRoute();
 })();
