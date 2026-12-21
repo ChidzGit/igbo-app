@@ -829,6 +829,33 @@ test("dialogue True/false: built from the dialogue's own lines, one true and one
   assert.deepStrictEqual(json(dbg.dlgTf(d, lines.map((l) => Object.assign({}, l, { who: "A" })))), []); // one speaker: no question
 });
 
+test("Play a part: every turn of every story has one right line and two that clearly do not fit", () => {
+  const w = {}; vm.runInNewContext(read("data/dialogues.js"), { window: w });
+  const t = load({}), opts = { seen: new Set() }; t.W.DIALOGUES = w.DIALOGUES; let turns = 0, silent = 0;
+  t.dbg.units.forEach((sec) => t.dbg.unitNodes(sec).filter((n) => n.kind === "dialogue").forEach((n) => {
+    const lines = n.d.lines.map((l) => Object.assign({}, l, { item: t.dbg.itemForIg(l.ig, sec.id) })), who = [...new Set(lines.map((l) => l.who))];
+    assert.deepStrictEqual(json(t.dbg.partRoles(n.d, lines)), [], "not before the story is finished: " + n.id);
+    t.dbg.S.nodes[n.id] = { n: 1, best: 100 };
+    assert.deepStrictEqual(json(t.dbg.partRoles(n.d, lines)), json(who));
+    assert.deepStrictEqual(json(t.dbg.partRoles(n.d, lines.map((l) => Object.assign({}, l, { who: "A" })))), [], "one speaker: not offered");
+    silent += lines.filter((l) => !l.item).length;
+    who.forEach((me) => { for (let k = 0; k < 5; k++) {
+      const q = t.dbg.partQueue(n.d, lines, me, opts), shownLines = q.filter((e) => e.type === "dlg-line"), mine = q.filter((e) => e.type === "dlg-part");
+      assert.deepStrictEqual(json(shownLines.map((e) => e.idx)), json(lines.map((_, i) => i))); assert.strictEqual(q[q.length - 1].type, "dlg-end");
+      assert.strictEqual(mine.length, lines.filter((l) => l.who === me && l.item).length, "a turn has no question: " + n.id);
+      mine.forEach((e) => {
+        const o = e.q.options, l = lines[e.idx]; turns++;
+        assert.strictEqual(q[q.indexOf(e) + 1].idx, e.idx, "your line is shown next"); assert.strictEqual(e.q.prompt, "Say: " + l.en);
+        assert.strictEqual(o.length, 3, n.id + ": " + l.ig); assert.strictEqual(new Set(o.map(dbg.plain)).size, 3, n.id + ": " + o.join(" / "));
+        assert.strictEqual(o.filter((x) => x === l.ig).length, 1);
+        o.filter((x) => x !== l.ig).forEach((x) => { const c = lines.find((y) => y.ig === x); assert.ok(c, "not from the story: " + x); assert.ok(!t.dbg.partClash(l, c), l.en + " / " + c.en); });
+      });
+    } });
+  }));
+  assert.ok(turns > 800); assert.ok(silent <= 1, silent + " story lines match no item, so they are shown but not asked");
+  [["Yes", "Yes, I heard it"], ["Hello (respectful)", "Welcome"], ["I am fine", "I'm fine, thank you"], ["Goodbye", "See you later"], ["I agree", "It's fine (okay)"]].forEach(([a, b]) => assert.ok(t.dbg.partClash({ ig: "a", en: a }, { ig: "b", en: b }), a + " / " + b));
+});
+
 // ── Tap a word for its meaning ── the meanings are worked out here again from the data, without the app's helpers.
 const split3 = (s) => s.trim().split(/\s+/);
 const glossary = (() => {
