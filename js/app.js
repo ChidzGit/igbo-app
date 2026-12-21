@@ -2037,7 +2037,7 @@
     window.scrollTo(0, 0);
     const nl = document.getElementById("next-level");
     if (nl) { nl.onclick = () => startLevel(nextX, nextKey); nl.focus({ preventScroll: true }); } else document.getElementById("done").focus({ preventScroll: true });
-    document.getElementById("done").onclick = () => go(r.mode === "daily" || (r.round && curView === "daily") ? "daily" : r.round === "starred" ? "words" : r.mode === "lesson" && findLesson(r.lessonId).sec.reference ? "letters" : "home");
+    document.getElementById("done").onclick = () => r.mode === "dialogue" && curView === "stories" ? backTo() : go(r.mode === "daily" || (r.round && curView === "daily") ? "daily" : r.round === "starred" ? "words" : r.mode === "lesson" && findLesson(r.lessonId).sec.reference ? "letters" : "home");
     if (more) document.getElementById("review-more").onclick = () => startRound("mixed", true);
     const pm = document.getElementById("practise-missed");
     if (pm) pm.onclick = () => startRun({ mode: "practice", queue: buildPractice(missed) });
@@ -3581,7 +3581,8 @@
     const backupData = parseState(backup);
     app.innerHTML = `<h1 class="text-title">More</h1>
       <div class="mi-card"><h2 class="text-heading">${ICON.chat}Phrasebook</h2><p class="text-gloss">Ready phrases for being with family, to say, hear or show.</p>
-        <button class="mi-btn mi-btn--block text-button" data-route="phrasebook">Open the phrasebook</button></div>
+        <button class="mi-btn mi-btn--block text-button" data-route="phrasebook">Open the phrasebook</button>
+        <button class="mi-link text-button" data-route="stories">${ICON.chat}Stories: every conversation</button></div>
       <div class="mi-card"><h2 class="text-heading">Your progress</h2>
         <p class="text-body">${S.xp} XP · ${liveStreak()}-day streak · ${Object.keys(S.completed).length}/${allLessons.length} lessons · ${learned}/${total} words</p>
         ${barChart(days.map((d) => ({ pct: ((S.xpByDay[d] || 0) / max) * 100, title: `${d}: ${S.xpByDay[d] || 0} XP`, tick: d.slice(8) })), "XP earned per day, last 14 days")}
@@ -4038,6 +4039,28 @@
     if (history.state?.sheet !== "show:" + it.ig) { remember(); history.pushState({ ...history.state, sheet: "show:" + it.ig }, ""); }
   }
 
+  /* ───────────── Stories: every conversation in course order, opened with the unit screen's own sheet ───────────── */
+  function viewStories() {
+    const nodes = path.flatMap(unitNodes).filter((n) => n.kind === "dialogue"), byId = new Map(nodes.map((n) => [n.id, n]));
+    const row = (n) => {
+      const { done, locked, why } = nodeState(n);
+      const state = locked ? why.replace(" this story.", "").replace("to unlock", "to open") : done ? (S.nodes[n.id].part ? "Played a part" : "Read") : "Not read yet";
+      return `<li><button type="button" class="listen-row" data-story="${esc(n.id)}" aria-haspopup="dialog">${icon(locked ? "lock" : done ? "check" : "right")}
+        <span>${esc(n.d.title)}<small>${unitLabel(n.sec.id)} · ${esc(n.sec.title)}</small><small>${esc(state)}</small></span></button></li>`;
+    };
+    app.innerHTML = `<button class="mi-link text-button" id="back">${ICON.back}Back</button>
+      <h1 class="text-title">Stories</h1><p class="text-gloss">${nodes.filter((n) => S.nodes[n.id]).length} of ${nodes.length} read</p>
+      <ul class="mi-stories">${nodes.map(row).join("")}</ul>`;
+    backBtn("more");
+    app.querySelectorAll("[data-story]").forEach((b) => b.onclick = () => {
+      remember();
+      history.pushState({ ...history.state, sheet: b.dataset.story }, "");
+      openSheet(byId.get(b.dataset.story), b);
+    });
+    const sheet = history.state?.sheet;
+    if (byId.has(sheet)) openSheet(byId.get(sheet), [...app.querySelectorAll("[data-story]")].find((b) => b.dataset.story === sheet));
+  }
+
   /* ───────────── router ───────────── */
   const views = { home: viewHome, daily: viewDaily, words: viewWords, letters: viewLetters, more: viewMore, family: viewFamily, journey: viewJourney };
   let curView = null;
@@ -4084,7 +4107,7 @@
     const intro = name.startsWith("lesson-") && findLesson(name.slice(7));
     const choose = name === "choose" && places.length > 0;
     const phrases = PHRASEBOOK.find((p) => "phrases-" + p.id === name);
-    const tab = Object.hasOwn(views, name) ? name : phrases || name === "phrasebook" ? "more" : "home";
+    const tab = Object.hasOwn(views, name) ? name : phrases || name === "phrasebook" || name === "stories" ? "more" : "home";
     showEl?.remove();
     closeSheet(true);
     stopAudio(); fam?.stopMic?.(); fam = null;
@@ -4104,6 +4127,7 @@
     else if (guide) viewGuide(guide.id);
     else if (name === "phrasebook") viewPhrasebook();
     else if (phrases) viewPhrases(phrases);
+    else if (name === "stories") viewStories();
     else if (intro && !intro.sec.reference && lessonUnlocked(intro.sec, intro.li)) lessonIntro(intro);
     else views[tab]();
     if (state.open) {

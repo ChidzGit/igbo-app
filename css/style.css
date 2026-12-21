@@ -1106,6 +1106,8 @@ body:has(.mi-pop) { overflow: hidden; }
 /* Phrasebook */
 .mi-pb-grid { display: grid; gap: var(--space-4); }
 .mi-pb-grid .mi-btn { min-height: 64px; }
+.mi-stories { margin: var(--space-3) 0; padding: 0; list-style: none; }
+.mi-stories small { flex-basis: 100%; }
 .mi-phrases { margin: var(--space-3) 0 var(--space-5); padding: 0; list-style: none; }
 .mi-phrase-act { display: flex; align-items: center; gap: var(--space-4); }
 .mi-phrase-act .mi-btn { flex: 1; margin: 0; }
