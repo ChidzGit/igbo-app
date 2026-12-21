@@ -420,6 +420,7 @@ button.mi-word-row-main { flex: 1; flex-direction: column; align-items: stretch;
 .mi-chip:active { transform: translateY(var(--depth-sm)); box-shadow: 0 0 0 var(--edge); }
 @media (hover: hover) { .mi-chip:hover:not([aria-pressed="true"]) { background: var(--surface-sunken); } }
 .mi-chip[aria-pressed="true"] { background: var(--indigo); border-color: var(--indigo); color: var(--on-indigo); box-shadow: 0 var(--depth-sm) 0 var(--indigo-edge); }
+#star[aria-pressed="true"] .mi-icon { fill: currentColor; }
 
 .mi-toggle { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: var(--tap-min); cursor: pointer; }
 .mi-toggle input {

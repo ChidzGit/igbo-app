@@ -267,6 +267,7 @@
       && (d.rush === undefined || (o(d.rush) && ["best", "calm", "xp", "combo"].every((k) => d.rush[k] === undefined || (n(d.rush[k]) && d.rush[k] >= 0)) && (d.rush.day === undefined || typeof d.rush.day === "string"))) // Word rush: best scores with and without the timer, the longest combo, and the XP it gave on one day
       && (d.ears === undefined || (o(d.ears) && (d.ears.xp === undefined || (n(d.ears.xp) && d.ears.xp >= 0)) && (d.ears.day === undefined || typeof d.ears.day === "string") && each(d.ears.weak, (v) => Number.isInteger(v) && v >= 0 && v <= EARS.weakMax))) // Sharp ears: how often each contrast is confused, and the XP it gave on one day
       && (d.tips === undefined || (Array.isArray(d.tips) && d.tips.length <= 50 && d.tips.every((t) => typeof t === "string" && t.length <= 40))) // ids of the welcome and the tips already shown
+      && (d.starred === undefined || (Array.isArray(d.starred) && d.starred.length <= STAR_MAX && d.starred.every((k) => typeof k === "string" && k.length <= 200))) // My words: item keys
       && (d.mission === undefined || okMission(d.mission));
   }
   // Say it for real: { week: its Monday, ig, used: phrases said to someone, oldest first, said?: true, how? }. A function, because okState runs at once.
@@ -275,6 +276,7 @@
     return !!m && typeof m === "object" && /^\d{4}-\d\d-\d\d$/.test(m.week) && ig(m.ig) && Array.isArray(m.used) && m.used.length <= 200 && m.used.every(ig)
       && (m.said === undefined || m.said === true) && (m.how === undefined || ["good", "fixed", "shy"].includes(m.how));
   }
+  const STAR_MAX = 300;
   const EARS = { rounds: 10, need: 3, weakMax: 5, xpRound: 5, xpDay: 10 }; // Sharp ears; up here because okState runs at once
   // For progress already in this browser (import refuses instead): one odd value must not cost the rest.
   // Keeps everything okState accepts and drops only what it rejects; null when it is not recognisably progress.
@@ -455,6 +457,14 @@
   function learnedItems() { return allLessons.flatMap((x) => learnedOf(x.les).filter((it) => S.words[it._key]?.seen !== 0).map((it) => ({ it, x }))); }
   // "Words learned" and "due" everywhere on screen: learned items without the alphabet.
   function learnedWords() { return learnedItems().filter(({ x }) => !x.sec.reference); }
+  // My words. A saved key that no item has now is skipped here, never deleted.
+  const isStarred = (key) => !!S.starred?.includes(key);
+  const starredWords = () => allLessons.filter((x) => !x.sec.reference).flatMap((x) => itemsOf(x.les).filter((it) => isStarred(it._key)).map((it) => ({ it, x })));
+  function setStar(key, on) {
+    syncFromStorage(); // count what another tab starred too
+    if (on && !isStarred(key) && (S.starred || []).length >= STAR_MAX) { toast(`You can star up to ${STAR_MAX} words. Take a star off another word first.`); return; }
+    save(() => { S.starred = (S.starred || []).filter((k) => k !== key).concat(on ? key : []); }, { rollback: true });
+  }
   const dueOf = (it) => S.words[it._key]?.due || "0";
   function dueWords() { return learnedWords().filter(({ it }) => dueOf(it) <= today()); }
 
@@ -1349,6 +1359,7 @@
   };
   function roundPool(kind) {
     if (kind === "mixed") return learnedWords();
+    if (kind === "starred") return starredWords(); // may hold words never met: showFirst puts their card first
     const k = shownSoFar(); // a word not answered yet starts with its card and meaning, so it waits for a mixed round
     return learnedWords().filter(({ it }) => answered(it._key)).map((w) => ({ ...w, types: ROUND_TYPES[kind](w.it, k).filter(Boolean) })).filter((w) => w.types.length);
   }
@@ -1356,7 +1367,7 @@
     const pickT = typePicker(), strength = (it) => S.words[it._key]?.s ?? 0;
     const words = shuffle(dueOnly ? dueWords() : roundPool(kind)).sort((a, b) => dueOf(a.it).localeCompare(dueOf(b.it)) || strength(a.it) - strength(b.it)).slice(0, DAILY_LEN);
     const q = showFirst(words.map(({ it, x, types }) => mk(types ? pick(types, 1)[0] : pickT(it, x.les, true), it, x.sec, x.les)));
-    return kind === "mixed" ? helpTricky(q) : q; // the other rounds keep one type
+    return ROUND_TYPES[kind] ? q : helpTricky(q); // the other rounds keep one type
   }
   function startRound(kind, dueOnly) { startRun({ mode: "practice", round: kind, queue: buildRound(kind, dueOnly) }); }
   const oneKind = () => !!ROUND_TYPES[R.round]; // listen, speak and write rounds keep their type
@@ -2026,7 +2037,7 @@
     window.scrollTo(0, 0);
     const nl = document.getElementById("next-level");
     if (nl) { nl.onclick = () => startLevel(nextX, nextKey); nl.focus({ preventScroll: true }); } else document.getElementById("done").focus({ preventScroll: true });
-    document.getElementById("done").onclick = () => go(r.mode === "daily" || (r.round && curView === "daily") ? "daily" : r.mode === "lesson" && findLesson(r.lessonId).sec.reference ? "letters" : "home");
+    document.getElementById("done").onclick = () => go(r.mode === "daily" || (r.round && curView === "daily") ? "daily" : r.round === "starred" ? "words" : r.mode === "lesson" && findLesson(r.lessonId).sec.reference ? "letters" : "home");
     if (more) document.getElementById("review-more").onclick = () => startRound("mixed", true);
     const pm = document.getElementById("practise-missed");
     if (pm) pm.onclick = () => startRun({ mode: "practice", queue: buildPractice(missed) });
@@ -3391,7 +3402,7 @@
     return `Strength ${w.s} of 5. ${days <= 0 ? "Due for review today." : days === 1 ? "Next review tomorrow." : `Next review in ${days} days.`}`;
   }
   // Word detail: the same sheet slot as a path node, so Back, Escape, Tab trapping and focus return already work.
-  function openWord(key, trigger) {
+  function openWord(key, trigger, onStar) {
     closeSheet(true);
     const { item: it, lesson: les } = itemIndex[key];
     const said = S.family?.[it.ig], theirs = said?.v === "diff" && famOn() && famClips.has(it.ig);
@@ -3407,10 +3418,13 @@
       ${it.note ? `<p class="text-caption">${esc(it.note)}</p>` : ""}
       ${it.unsure ? `<p class="text-caption">${flagHtml(true)} Still being checked with a native speaker.</p>` : ""}
       <p class="text-caption mi-muted">${esc(reviewText(key))}</p>
+      <button type="button" class="mi-chip text-caption" id="star" aria-pressed="${isStarred(key)}">${ICON.star}Star this word</button>
       ${ex.length ? `<h3 class="text-label mi-muted">Examples</h3>${ex.map((x) => `<div class="mi-pat-ex mi-meaning-row mi-mt-2"><p><span class="mi-ig text-option">${esc(x.ig)}</span>${x.unsure ? " " + flagHtml(false) : ""}<br><span class="text-caption mi-muted">${esc(x.en)}${x.story ? ` · Story: ${esc(x.story)}` : ""}</span></p>${audioFor(x) || famPlays(x) ? voiceBtn(x, false) : ""}</div>`).join("")}` : ""}</div>`;
     document.body.appendChild(el);
     sheetEl = el; sheetTrigger = trigger;
     el.querySelectorAll("[data-close]").forEach((b) => b.onclick = () => closeSheet());
+    const star = el.querySelector("#star");
+    star.onclick = () => { setStar(key, star.getAttribute("aria-pressed") !== "true"); star.setAttribute("aria-pressed", isStarred(key)); onStar(key); };
     el.querySelector(".mi-pop-x").focus();
   }
 
@@ -3419,13 +3433,14 @@
   function viewWords() {
     const learnedSet = new Set(learnedWords().map((x) => x.it._key));
     const rows = [];
-    C.sections.filter((sec) => !sec.reference).forEach((sec) => sec.lessons.forEach((les) => les.items.concat((les._sent || []).filter((it) => learnedSet.has(it._key))).forEach((it) => rows.push({ it, sec, les }))));
+    C.sections.filter((sec) => !sec.reference).forEach((sec) => sec.lessons.forEach((les) => les.items.concat((les._sent || []).filter((it) => learnedSet.has(it._key) || isStarred(it._key))).forEach((it) => rows.push({ it, sec, les }))));
     // Until a chip is tapped: Learned once there is something in it, but a search covers every word.
     const active = () => wordFilter || (!wordQuery.trim() && rows.some(({ it }) => learnedSet.has(it._key)) ? "learned" : "all");
     const matches = () => {
       const f = active(), list = rows.filter(({ it }) => {
         if (f === "learned") return learnedSet.has(it._key);
         if (f === "weak") return learnedSet.has(it._key) && (S.words[it._key]?.s ?? 0) <= 2;
+        if (f === "starred") return isStarred(it._key);
         return f !== "unsure" || !!it.unsure;
       });
       if (!wordQuery.trim()) return list;
@@ -3444,7 +3459,7 @@
       </div>
       <div class="mi-words-tools">
         <div class="mi-search-wrap">${ICON.search}<input class="mi-search mi-ig text-body" type="search" id="q" placeholder="Search Igbo or English…" aria-label="Search words" value="${esc(wordQuery)}" autocomplete="off" spellcheck="false"></div>
-        <div class="mi-chips" role="group" aria-label="Filter words">${chip("all", "All")}${chip("learned", "Learned")}${chip("weak", "Weak")}${chip("unsure", `⚑ Being checked (${nUnsure})`)}</div>
+        <div class="mi-chips" role="group" aria-label="Filter words">${chip("all", "All")}${chip("learned", "Learned")}${chip("weak", "Weak")}${chip("starred", "Starred")}${chip("unsure", `⚑ Being checked (${nUnsure})`)}</div>
         <p class="text-caption mi-muted" id="word-count" role="status"></p>
       </div>
       <div class="mi-card mi-card--rows" id="word-list"></div>`;
@@ -3455,17 +3470,22 @@
       app.querySelectorAll(".mi-chip").forEach((b) => b.setAttribute("aria-pressed", b.dataset.f === active()));
       const found = matches(), more = found.length - wordShown;
       document.getElementById("word-count").textContent = `${plural(found.length, "item")} · green speaker plays a native speaker here, grey opens Nkọwa okwu`;
-      const none = wordQuery.trim() ? `No word matches “${wordQuery.trim()}”${active() === "all" ? "" : " in this filter"}.` : "Nothing here yet.";
-      box.innerHTML = found.slice(0, wordShown).map(rowHtml).join("") + (more > 0 ? `<button type="button" class="mi-btn mi-btn--secondary mi-btn--block text-button mi-mt-2" id="word-more">Show more (${more} left)</button>` : "") || `<p class="text-body mi-muted">${esc(none)}</p>`;
+      const none = wordQuery.trim() ? `No word matches “${wordQuery.trim()}”${active() === "all" ? "" : " in this filter"}.` : active() === "starred" ? "No starred words yet. Open a word and tap “Star this word”." : "Nothing here yet.";
+      box.innerHTML = (active() === "starred" && starredWords().length ? `<button type="button" class="mi-btn mi-btn--block text-button" id="practise-starred">Practise my words</button>` : "") + (found.slice(0, wordShown).map(rowHtml).join("") + (more > 0 ? `<button type="button" class="mi-btn mi-btn--secondary mi-btn--block text-button mi-mt-2" id="word-more">Show more (${more} left)</button>` : "") || `<p class="text-body mi-muted">${esc(none)}</p>`);
     };
     draw();
+    const rowOf = (key) => [...box.querySelectorAll("[data-word]")].find((b) => b.dataset.word === key);
+    // The list behind the open word is redrawn, so closing the word needs a button that still exists to give focus back to.
+    const onStar = (key) => { draw(); sheetTrigger = rowOf(key) || app.querySelector('.mi-chip[data-f="starred"]'); };
     q.oninput = () => { wordQuery = q.value; wordShown = WORD_PAGE; draw(); };
     box.onclick = (e) => {
       const word = e.target.closest("[data-word]");
       if (word) {
         remember();
         history.pushState({ ...history.state, sheet: "word:" + word.dataset.word }, "");
-        openWord(word.dataset.word, word);
+        openWord(word.dataset.word, word, onStar);
+      } else if (e.target.closest("#practise-starred")) {
+        startRound("starred");
       } else if (e.target.closest("#word-more")) {
         const first = wordShown;
         wordShown += WORD_PAGE; draw();
@@ -3474,7 +3494,7 @@
     };
     app.querySelectorAll(".mi-chip").forEach((b) => b.onclick = () => { wordFilter = b.dataset.f; wordShown = WORD_PAGE; viewWords(); const n = app.querySelector(`.mi-chip[data-f="${wordFilter}"]`); if (n) n.focus(); });
     const open = String(history.state?.sheet || ""); // Forward or reload onto an open word
-    if (open.startsWith("word:") && itemIndex[open.slice(5)]) openWord(open.slice(5), [...box.querySelectorAll("[data-word]")].find((b) => b.dataset.word === open.slice(5)) || q);
+    if (open.startsWith("word:") && itemIndex[open.slice(5)]) openWord(open.slice(5), rowOf(open.slice(5)) || q, onStar);
   }
 
   /* ───────────── all recordings on the phone, for use with no internet ───────────── */
@@ -4172,7 +4192,7 @@
     if (!document.hidden && syncFromStorage()) onExternalSync();
   });
   window.addEventListener("pagehide", interruptListen);
-  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { tapHtml, meaningHtml, learnedItems, listenPool, planListen, startListen, listenAct, leaveRun, playClip, stopAudio, units, nextSkill, okState, typedGrade, grade, save, liveStreak, markActive, finishRun, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, buildReview, buildLesson, altType, submit, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx, dlgTf, plain, enOverlap, numVal, picOpts, picClash, PIC_CLASH, wordRank, examplesFor, learnedWords, dueWords, roundPool, buildRound, startRound, renderRoute, buildTest, startTest, PHRASEBOOK, phraseItems, famList, famText, famFile, partQueue, partRoles, partClash, itemForIg, startRush, beginRush, rushPool, rushQuestion, rushScore, answerRush, okListenType, startRun, renderStep, metWords, tomorrowLine, sayPhrase, recallHint, MARKS, LEVELS, knownWords, newMarks, earContrasts, planEars, startEars, openEars, answerEars, finishEars, famPlays, voiceBtn, speakerBtn, playVoice, famKeep, famClips: () => famClips, isNew, endWelcome, showTip, isTricky, trickyWords, lookAlike, twinOf, trickyExample, helpTricky, buildTricky, buildPractice, okListenGap, gapSpots, shownSoFar, tagIgbo, missionPool, mission, swapMission, saidMission });
+  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { tapHtml, meaningHtml, learnedItems, listenPool, planListen, startListen, listenAct, leaveRun, playClip, stopAudio, units, nextSkill, okState, typedGrade, grade, save, liveStreak, markActive, finishRun, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, buildReview, buildLesson, altType, submit, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx, dlgTf, plain, enOverlap, numVal, picOpts, picClash, PIC_CLASH, wordRank, examplesFor, learnedWords, dueWords, roundPool, buildRound, startRound, renderRoute, buildTest, startTest, PHRASEBOOK, phraseItems, famList, famText, famFile, partQueue, partRoles, partClash, itemForIg, startRush, beginRush, rushPool, rushQuestion, rushScore, answerRush, okListenType, startRun, renderStep, metWords, tomorrowLine, sayPhrase, recallHint, MARKS, LEVELS, knownWords, newMarks, earContrasts, planEars, startEars, openEars, answerEars, finishEars, famPlays, voiceBtn, speakerBtn, playVoice, famKeep, famClips: () => famClips, isNew, endWelcome, showTip, isTricky, trickyWords, lookAlike, twinOf, trickyExample, helpTricky, buildTricky, buildPractice, okListenGap, gapSpots, shownSoFar, tagIgbo, missionPool, mission, swapMission, saidMission, setStar, starredWords });
   stampMarks();
   renderRoute();
   // The list of clips arrives just after the first screen: draw it again so its speakers can use them.
