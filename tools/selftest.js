@@ -208,6 +208,29 @@ test("import / load validation rejects bad data", () => {
   assert.strictEqual(r.ls[CORRUPT], '{"xp":5}'); assert.strictEqual(r.ls[BACKUP], undefined); assert.strictEqual(r.dbg.S.xp, 0);
 });
 
+test("one odd saved value is repaired on load, refused on import, and never costs the rest", () => {
+  const word = { s: 3, seen: 4, wrong: 1, due: "2026-12-20", last: "2026-12-19" };
+  const old = { xp: 120, streak: 3, lastActive: "2026-12-20", completed: { "greet-hello": { times: 1, best: 80 } }, words: { Ndewo: word }, goal: 45,
+    daily: { "2026-12-20": { score: 8, total: 10 } }, xpByDay: { "2026-12-20": 30 }, family: { Ndewo: { v: "diff", alt: "x", date: "2026-12-20" } }, rush: { best: 9 } };
+  const same = load({ [KEY]: JSON.stringify(old) });
+  Object.entries(old).forEach(([k, v]) => assert.deepStrictEqual(json(same.dbg.S[k]), v, k));
+  assert.ok(dbg.okState(old)); assert.strictEqual(same.ls[CORRUPT], undefined);
+
+  const bad = { ...old, xp: -500, streak: 1e300, goal: null, words: { Ndewo: word, partial: { s: 2 }, bare: {}, nans: { s: null, seen: null, wrong: -1 }, high: { s: 9, seen: 1 }, junk: 5 },
+    daily: { ...old.daily, "2026-12-16": { score: 99, total: 0 } }, xpByDay: { ...old.xpByDay, "2026-12-16": -50, "2026-12-17": null }, rush: { best: -1, combo: 4 },
+    family: { Ndewo: { v: "diff", alt: "x", date: "<b>" } } };
+  assert.ok(!dbg.okState(bad));
+  const raw = JSON.stringify(bad), t = load({ [KEY]: raw }), S = json(t.dbg.S);
+  assert.strictEqual(t.ls[CORRUPT], raw);
+  assert.deepStrictEqual([S.xp, S.streak, S.goal, S.lastActive], [0, 0, 30, old.lastActive]);
+  assert.deepStrictEqual(S.completed, old.completed); assert.deepStrictEqual(S.daily, old.daily); assert.deepStrictEqual(S.xpByDay, old.xpByDay);
+  assert.deepStrictEqual(S.rush, { combo: 4 }); assert.deepStrictEqual(S.family, { Ndewo: { v: "diff", alt: "x" } });
+  assert.deepStrictEqual(Object.keys(S.words), ["Ndewo", "partial", "bare", "nans", "high"]);
+  assert.deepStrictEqual(S.words.Ndewo, word); assert.strictEqual(S.words.partial.s, 2); assert.strictEqual(S.words.high.s, 5);
+  ["partial", "bare", "nans"].forEach((k) => { t.dbg.grade(k, false); const w = t.dbg.S.words[k]; assert.ok([w.s, w.seen, w.wrong].every(Number.isInteger), k); });
+  assert.ok(t.dbg.okState(json(t.dbg.S)));
+});
+
 test("family check: stored answers are validated, order follows the learner, shared text and file names are safe", () => {
   const base = { xp: 5, completed: {}, words: {} }, q = lessons.flatMap((l) => l.items);
   const good = { ...base, family: { [q[0].ig]: { v: "diff", alt: "x".repeat(200), date: "2026-12-21" }, [q[1].ig]: { v: "yes" } }, familyAt: { unsure: q[0].ig } };

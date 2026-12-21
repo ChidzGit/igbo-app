@@ -253,12 +253,13 @@
   const defaults = () => ({ xp: 0, streak: 0, lastActive: null, completed: {}, levels: {}, nodes: {}, words: {}, daily: {}, xpByDay: {}, goal: 30, seenVersion: null, speakOn: true, speakAuto: true, autoAudio: true });
   // Shape check for saved or imported progress: false when a field has the wrong type (such data would crash the app or print junk).
   function okState(d) {
-    const o = (v) => !!v && typeof v === "object" && !Array.isArray(v), n = (v) => typeof v === "number" && isFinite(v);
+    const o = (v) => !!v && typeof v === "object" && !Array.isArray(v), n = (v) => typeof v === "number" && v >= 0 && v <= 1e9; // NaN and Infinity fail too
+    const none = (v) => v === undefined || v === null; // a partial word record: grade() and migrateState fill it
     const each = (v, f) => v === undefined || (o(v) && Object.values(v).every(f));
     return o(d) && n(d.xp) && o(d.completed) && o(d.words) && ["streak", "goal"].every((k) => d[k] === undefined || n(d[k])) && (d.goal === undefined || d.goal > 0)
-      && each(d.words, (w) => o(w) && Number.isInteger(w.s) && w.s >= 0 && w.s <= 5 && each(w.mix, n)) && each(d.completed, o) && each(d.nodes, o)
+      && each(d.words, (w) => o(w) && (none(w.s) || (Number.isInteger(w.s) && w.s >= 0 && w.s <= 5)) && [w.seen, w.wrong].every((v) => none(v) || n(v)) && each(w.mix, n)) && each(d.completed, o) && each(d.nodes, o)
       && each(d.levels, (l) => o(l) && o(l.r) && (l.carry === undefined || Array.isArray(l.carry)))
-      && each(d.daily, (x) => o(x) && n(x.score) && n(x.total)) && each(d.xpByDay, n)
+      && each(d.daily, (x) => o(x) && n(x.score) && n(x.total) && x.score <= x.total) && each(d.xpByDay, n)
       && each(d.family, (a) => o(a) && ["yes", "diff", "unsure"].includes(a.v) && (a.alt === undefined || (typeof a.alt === "string" && a.alt.length <= 200)) && (a.date === undefined || /^\d{4}-\d\d-\d\d$/.test(a.date)))
       && (d.famVoice === undefined || typeof d.famVoice === "boolean")
       && Object.keys(d.family || {}).every((k) => k.length <= 200) && each(d.familyAt, (k) => typeof k === "string" && k.length <= 200)
@@ -275,9 +276,24 @@
       && (m.said === undefined || m.said === true) && (m.how === undefined || ["good", "fixed", "shy"].includes(m.how));
   }
   const EARS = { rounds: 10, need: 3, weakMax: 5, xpRound: 5, xpDay: 10 }; // Sharp ears; up here because okState runs at once
+  // For progress already in this browser (import refuses instead): one odd value must not cost the rest.
+  // Keeps everything okState accepts and drops only what it rejects; null when it is not recognisably progress.
+  function repairState(d) {
+    const o = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+    if (!o(d) || !(o(d.completed) || o(d.words))) return null;
+    Object.values(d.words || {}).forEach((w) => { if (o(w) && Number.isFinite(w.s)) w.s = Math.max(0, Math.min(5, Math.round(w.s))); });
+    const keep = (v, wrap) => {
+      if (okState(wrap(v))) return v;
+      if (!o(v)) return undefined;
+      const out = {};
+      Object.entries(v).forEach(([k, x]) => { const y = keep(x, (z) => wrap({ ...out, [k]: z })); if (y !== undefined) out[k] = y; });
+      return okState(wrap(out)) ? out : undefined;
+    };
+    return keep(d, (x) => ({ xp: 0, completed: {}, words: {}, ...x }));
+  }
   function parseState(raw) {
     if (!raw) return null;
-    try { const d = JSON.parse(raw); return okState(d) ? d : null; } catch (e) { return null; }
+    try { const d = JSON.parse(raw); return okState(d) ? d : repairState(d); } catch (e) { return null; }
   }
   let S = defaults(), rawSaved = null, lastRaw = null;
   try {
@@ -285,6 +301,7 @@
     if (rawSaved) {
       const d = parseState(rawSaved);
       if (!d) throw new Error("bad shape");
+      if (!okState(JSON.parse(rawSaved))) localStorage.setItem(CORRUPT_KEY, rawSaved); // repaired: keep the original
       S = Object.assign(defaults(), d);
       lastRaw = rawSaved;
     }
@@ -336,6 +353,7 @@
       S.levels[id] = { r, carry: [], migrated: true };
     });
     const words = {};
+    Object.values(S.words).forEach((w) => { if (!Number.isInteger(w.s)) w.s = 0; });
     Object.keys(S.words).forEach((k) => { const g = igOf(k), a = S.words[k], b = words[g]; if (!b || a.s > b.s || (a.s === b.s && (a.last || "") > (b.last || ""))) words[g] = a; });
     S.words = words;
     Object.values(S.levels).forEach((l) => { if (Array.isArray(l.carry)) l.carry = [...new Set(l.carry.map(igOf))]; });
@@ -409,11 +427,11 @@
   // mixed: the word a wrong answer took it for, counted in the optional field `mix`.
   function grade(key, ok, looked, mixed) {
     const w = S.words[key] || { s: 0, seen: 0, wrong: 0, due: today() }, again = w.last === today();
-    w.seen++; S.words[key] = w;
+    w.seen = (w.seen || 0) + 1; S.words[key] = w;
     if (ok && looked) return;
     w.last = today();
     // Strength counts days, not answers: several right answers in one session raise it once.
-    if (ok) { if (!again) w.s = Math.min(5, w.s + 1); } else { w.s = Math.max(0, w.s - 2); w.wrong++; if (mixed) { w.mix ||= {}; w.mix[mixed] = (w.mix[mixed] || 0) + 1; } }
+    if (ok) { if (!again) w.s = Math.min(5, w.s + 1); } else { w.s = Math.max(0, w.s - 2); w.wrong = (w.wrong || 0) + 1; if (mixed) { w.mix ||= {}; w.mix[mixed] = (w.mix[mixed] || 0) + 1; } }
     w.due = addDays(today(), ok ? SRS_DAYS[w.s] : 0);
   }
   // "Got it" on a card saves seen 0: shown, not answered yet.
@@ -3455,7 +3473,7 @@
         ${barChart(days.map((d) => ({ pct: ((S.xpByDay[d] || 0) / max) * 100, title: `${d}: ${S.xpByDay[d] || 0} XP`, tick: d.slice(8) })), "XP earned per day, last 14 days")}
         <button class="mi-btn mi-btn--secondary mi-btn--block text-button mi-mt-3" data-route="journey">Your journey</button>
         <div class="mi-field"><label class="text-body" for="goal">Daily XP goal</label>
-          <span class="mi-select-wrap"><select class="mi-select text-body" id="goal">${[10, 20, 30, 50, 80].map((g) => `<option value="${g}" ${g === S.goal ? "selected" : ""}>${g} XP</option>`).join("")}</select></span></div>
+          <span class="mi-select-wrap"><select class="mi-select text-body" id="goal">${[...new Set([10, 20, 30, 50, 80, S.goal])].sort((a, b) => a - b).map((g) => `<option value="${g}" ${g === S.goal ? "selected" : ""}>${g} XP</option>`).join("")}</select></span></div>
         <button class="mi-btn mi-btn--secondary mi-btn--block text-button" data-route="welcome">Change my level</button>
       </div>
       <div class="mi-card"><h2 class="text-heading">${ICON.chat}Family check</h2>
