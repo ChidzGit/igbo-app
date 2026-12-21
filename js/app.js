@@ -596,7 +596,7 @@
   // Sentences of more than 8 words get none: they rely on "choose the meaning".
   function extraTypes(item, les) {
     if (les.type === "letters") return letterWord(item) ? ["mc-lword"] : [];
-    if (wordCount(item.ig) > 8) return [];
+    if (les.lessonMode === "read" || wordCount(item.ig) > 8) return [];
     const o = typeOpts(item);
     return ["mc-en2ig", ...(o.bank ? ["bank"] : []), ...(o.type ? ["type"] : []), ...(okListenType(item) ? ["listen-type"] : [])];
   }
@@ -604,7 +604,7 @@
     let speak = 0;
     return (it, les, withPrimary) => {
       const pool = [...(withPrimary ? [primaryType(les)] : []), ...extraTypes(it, les)];
-      if (S.speakOn && les.type !== "letters" && !speak && Math.random() < 0.25) { speak++; return "speak"; }
+      if (S.speakOn && notLetters(it) && hasAudio(it) && !speak && Math.random() < 0.25) { speak++; return "speak"; }
       return pick(pool.length ? pool : [primaryType(les)], 1)[0];
     };
   }
@@ -1894,7 +1894,7 @@
     }
     return out;
   }
-  const typeFits = (t, it) => t === "listen-tap" ? okListenTap(it) : t === "listen-mc" ? okListenMc(it) : t === "listen-type" ? okListenType(it) : t === "bank-en" ? okBankEn(it) : t.startsWith("mc") ? true : !!typeOpts(it)[t];
+  const typeFits = (t, it) => it._ctx.les.lessonMode === "read" ? t === "mc-ig2en" : t === "listen-tap" ? okListenTap(it) : t === "listen-mc" ? okListenMc(it) : t === "listen-type" ? okListenType(it) : t === "bank-en" ? okBankEn(it) : t.startsWith("mc") ? true : !!typeOpts(it)[t];
   function nodeQueue(sec, kind, lessons) {
     const pool = lessons.filter((l) => l.type !== "letters").flatMap((l) => learnedOf(l));
     if (!pool.length) return [];
