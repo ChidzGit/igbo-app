@@ -734,6 +734,49 @@ test("a skill opens its levels in order and the banner names the level played", 
   t.dbg.startLevel(les.id, "meet"); assert.strictEqual(t.dbg.R.level, "meet"); // a finished level can be replayed
 });
 
+// ── "I know this: test me" ── answers each question in turn; wrong(k) says which are missed.
+const sitTest = (t, id, wrong) => {
+  t.dbg.startTest(t.dbg.units.get(id)); const R = t.dbg.R, q = R.queue.length;
+  R.queue.forEach((e, k) => { R.i = k; R.state = { answered: false }; t.dbg.submit(!wrong(k), e.item.ig); });
+  assert.strictEqual(R.queue.length, q, "a miss was asked again");
+  return R;
+};
+
+test("a unit test covers every unfinished lesson, without cards, in types each item can take", () => {
+  C.sections.filter((s) => !s.reference).forEach((s) => {
+    const sec = dbg.units.get(s.id), q = dbg.buildTest(sec, sec.lessons);
+    assert.strictEqual(q.length, Math.min(15, sec.lessons.reduce((k, l) => k + l.items.length, 0)), s.id);
+    assert.strictEqual(new Set(q.map((e) => e.item)).size, q.length, s.id + ": an item asked twice");
+    sec.lessons.forEach((l) => assert.ok(q.some((e) => e.lesson === l), l.id + " is not asked"));
+    q.forEach((e) => assert.ok(e.type === "mc-ig2en" || (!isRead(e.lesson) && (e.type === "mc-en2ig" || (e.type === "listen-mc" && dbg.okListenMc(e.item)))), e.type + " " + e.item.ig));
+  });
+});
+
+test("a passed unit test finishes its lessons, keeps older records and brings the rest to review", () => {
+  const sec = C.sections.find((s) => s.id === "numbers"), [first, part] = sec.lessons, day = "2026-01-01";
+  const t = load({ [KEY]: JSON.stringify({ xp: 7, words: { [part.items[0].ig]: { s: 0, seen: 0, wrong: 0, due: day } }, completed: { [first.id]: { times: 3, best: 97, date: day } },
+    levels: { [first.id]: { r: { meet: { acc: 97, best: 97, n: 3 } }, carry: [] }, [part.id]: { r: { meet: { acc: 60, best: 99, n: 2, date: day } }, carry: ["old"] } } }) });
+  const before = json(t.dbg.S), R = sitTest(t, sec.id, (k) => k < 3), asked = R.queue.map((e) => e.item.ig); // 12 of 15 is exactly 80%
+  assert.ok(R.queue.every((e) => e.lesson.id !== first.id)); assert.deepStrictEqual(json(t.dbg.S), before, "saved before the end");
+  t.dbg.finishRun(); const S = JSON.parse(t.ls[KEY]);
+  assert.strictEqual(S.xp, 27); assert.ok(t.dbg.okState(S));
+  assert.deepStrictEqual([S.completed[first.id], S.levels[first.id], S.levels[part.id].r.meet], [before.completed[first.id], before.levels[first.id], before.levels[part.id].r.meet]);
+  assert.ok(S.levels[part.id].carry.includes("old"));
+  sec.lessons.slice(1).forEach((l) => { assert.strictEqual(S.completed[l.id].best, 80); assert.ok(t.dbg.levelsFor(l).every((k) => S.levels[l.id].r[k])); });
+  const reviewed = new Set(t.dbg.learnedItems().map((x) => x.it.ig));
+  sec.lessons.slice(1).flatMap((l) => l.items).forEach(({ ig }) => {
+    const k = asked.indexOf(ig), w = S.words[ig]; assert.ok(reviewed.has(ig), ig + " is not in review");
+    if (k >= 3) assert.ok(w.s === 1 && w.due > t.dbg.S.lastActive, ig); else assert.ok(!w || (w.s === 0 && w.due <= t.dbg.S.lastActive), ig + " looks known");
+  });
+  assert.ok(!t.dbg.unitNodes(t.dbg.units.get(sec.id)).some((n) => t.dbg.nodeState(n).locked && n.kind === "skill"));
+});
+
+test("a failed or abandoned unit test changes no lesson, word or XP", () => {
+  const t = load({}, null, { env: { confirm: () => true } }), keep = () => { const { completed, levels, words, xp } = json(t.dbg.S); return { completed, levels, words, xp }; }, before = keep();
+  sitTest(t, "numbers", (k) => k < 4); t.dbg.finishRun(); assert.deepStrictEqual(keep(), before); // 11 of 15
+  sitTest(t, "numbers", () => false); assert.strictEqual(t.dbg.leaveRun(), true); t.dbg.save(); assert.deepStrictEqual(keep(), before);
+});
+
 test("dialogue True/false: built from the dialogue's own lines, one true and one false", () => {
   const d = { roles: { A: "Ada", B: "Chike" } }, mkl = (who, ig, en) => ({ who, ig, en, item: { ig } });
   const lines = [mkl("A", "Ndewo!", "Hello!"), mkl("B", "Ndewo! Kedụ?", "Hello! How are you?"), mkl("A", "Adị m mma.", "I am fine.")];
