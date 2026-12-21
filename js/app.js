@@ -1922,7 +1922,7 @@
   /* ── Dialogue node (WP I): lines appear one by one, questions are interleaved, no penalty ── */
   let igByText = null;
   function itemForIg(ig, unitId) {
-    if (!igByText) { igByText = new Map(); ALL_ITEMS().filter(notLetters).forEach((it) => { const k = shown(it.ig); if (!igByText.has(k)) igByText.set(k, []); igByText.get(k).push(it); }); }
+    if (!igByText) { igByText = new Map(); ALL_ITEMS().filter((it) => it._ctx.les.type !== "letters").forEach((it) => { const k = shown(it.ig); if (!igByText.has(k)) igByText.set(k, []); igByText.get(k).push(it); }); }
     const list = igByText.get(shown(ig)) || [];
     return list.find((it) => it._ctx.sec.id === unitId && hasAudio(it)) || list.find((it) => it._ctx.sec.id === unitId) || list.find(hasAudio) || list[0] || null;
   }
@@ -1964,13 +1964,17 @@
     const who = [...new Set(lines.map((l) => l.who))];
     return S.nodes[d.id] && who.length > 1 ? who.filter((w) => lines.some((l) => l.who === w && l.item)) : [];
   }
-  function startDialogue(n) {
-    const d = n.d, unitId = n.sec.id, lines = d.lines.map((l) => Object.assign({}, l, { item: itemForIg(l.ig, unitId) }));
-    const qs = (d.questions || []).map((q) => {
+  // The questions a story asks: the run and its preview sheet count the same list.
+  function dlgQuestions(d, lines, unitId) {
+    return (d.questions || []).map((q) => {
       const m = /"([^"]+)"/.exec(q.prompt || ""); let a = m ? lines.findIndex((l) => shown(l.ig) === shown(m[1])) : -1; if (a < 0) a = lines.length - 1;
       const item = q.type === "next-line" ? (itemForIg(q.answer, unitId) || lines[a].item) : lines[a].item;
       return { q, a, item };
     }).filter((x) => x.item && x.q.options && x.q.options.includes(x.q.answer)).concat(dlgTf(d, lines));
+  }
+  function startDialogue(n) {
+    const d = n.d, unitId = n.sec.id, lines = d.lines.map((l) => Object.assign({}, l, { item: itemForIg(l.ig, unitId) }));
+    const qs = dlgQuestions(d, lines, unitId);
     // "Listen first": offered when most lines have audio; opts is shared by every step of this story.
     const opts = { listen: false, seen: new Set(), can: lines.filter((l) => l.item && audioFor(l.item)).length >= 0.6 * lines.length };
     const queue = [{ type: "dlg-title", d, opts, lines, noCount: true }];
@@ -2109,7 +2113,7 @@
       if (!st.locked) btns = `<button class="mi-btn mi-btn--block text-button" id="pop-go">${rec ? "Try again" : "Start"}</button>`;
     } else {
       kind = "Story"; title = n.d.title;
-      meta = st.locked ? `<p class="text-gloss">${esc(st.why)}</p>` : `<p class="text-gloss">${esc(n.d.setting || "A short conversation.")}</p><p class="text-caption mi-muted">${n.d.lines.length} lines · ${(n.d.questions || []).length} questions</p>${n.d.flag ? `<p class="text-caption">${flagHtml(false)} Some lines are still being checked.</p>` : ""}${best}`;
+      meta = st.locked ? `<p class="text-gloss">${esc(st.why)}</p>` : `<p class="text-gloss">${esc(n.d.setting || "A short conversation.")}</p><p class="text-caption mi-muted">${n.d.lines.length} lines · ${dlgQuestions(n.d, n.d.lines.map((l) => ({ ...l, item: itemForIg(l.ig, sec.id) })), sec.id).length} questions</p>${n.d.flag ? `<p class="text-caption">${flagHtml(false)} Some lines are still being checked.</p>` : ""}${best}`;
       if (!st.locked) btns = `<button class="mi-btn mi-btn--block text-button" id="pop-go">${rec ? "Read again" : "Start"}</button>`;
     }
     const el = document.createElement("div");
