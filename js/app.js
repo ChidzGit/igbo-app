@@ -126,7 +126,7 @@
     along = { timer: null, done: () => show("") };
     play();
   }
-  function stopAudio() { endAlong(); playToken++; playFail = null; dropHooks(); if (player) { try { player.pause(); } catch (e) {} } clearPlaying(); }
+  function stopAudio() { endAlong(); playToken++; freeVoices(); playFail = null; dropHooks(); if (player) { try { player.pause(); } catch (e) {} } clearPlaying(); }
   // Optional on = { ended, failed, paused }: called for this clip only, never after stopAudio or another playClip.
   function playClip(file, btn, auto, on, rate = 1) {
     if (!on?.along) endAlong();
@@ -169,17 +169,44 @@
     if (a) return `<button type="button" class="mi-speaker" data-audio="${esc(a.file)}" title="Play native speaker audio" aria-label="Play ${esc(it.ig)}">${ICON.speaker}</button>${slow ? slowBtn(a) : ""}${badge ? `<span class="mi-badge mi-badge--native text-label" title="Recorded by a native speaker">native speaker</span>` : ""}`;
     return `<a class="mi-speaker mi-speaker--link" href="${listenUrl(it.ig)}" target="_blank" rel="noopener" title="Hear it on Nkọwa okwu" aria-label="Hear ${esc(it.ig)} on Nkọwa okwu (opens a new tab)">${ICON.speaker}</a>`;
   }
+  /* Family recordings (kept by the family check) are for showing a word: cards, answer sheets, lists, the phrasebook.
+     Questions, tests and Listen and speak use speakerBtn and audioFor, which never see them, so grading stays fair. */
+  const famOn = () => S.famVoice !== false && famClips.size > 0;
+  // Only a clip nobody questioned stands for the taught word: "That's right", or no verdict.
+  const famPlays = (it) => !!it && famOn() && famClips.has(it.ig) && ["yes", undefined].includes(S.family?.[it.ig]?.v);
+  const famBtn = (ig, label) => `<span class="mi-playback-item"><button type="button" class="mi-speaker" data-voice="${esc(ig)}" title="Play your family's recording" aria-label="${esc(label)}">${ICON.speaker}</button><span class="text-caption mi-muted" aria-hidden="true">Family</span></span>`;
+  const voiceBtn = (it, badge, slow) => famPlays(it) ? famBtn(it.ig, `Play ${it.ig}, family recording`) : speakerBtn(it, badge, slow);
+  // Object URLs are made when a speaker is pressed and released when the sound is stopped (every screen change does that).
+  const voices = new Map();
+  function freeVoices() { voices.forEach((p) => p.then((u) => { if (u) URL.revokeObjectURL(u); })); voices.clear(); }
+  function voiceUrl(ig) {
+    if (!voices.has(ig)) voices.set(ig, famDb("readonly", (s) => s.get(ig)).then((clip) => clip ? URL.createObjectURL(clip) : "").catch(() => ""));
+    return voices.get(ig);
+  }
+  function playVoice(ig, btn, auto) {
+    const token = playToken;
+    return voiceUrl(ig).then((url) => {
+      if (token !== playToken) return; // stopped, or another sound was started meanwhile
+      const failed = () => {
+        const a = S.family?.[ig]?.v !== "diff" && audioFor(itemIndex[ig]?.item || { ig }); // the app's word is not "how your family says it"
+        if (a) playClip(a.file, btn, auto); else { clearPlaying(); if (!auto) toast("Could not play this sound."); }
+      };
+      if (url) playClip(url, btn, auto, { ended() {}, failed, paused() { dropHooks(); clearPlaying(); } }); else failed();
+    });
+  }
   const famSaid = (it) => /^(yes|diff)$/.test(S.family?.[it.ig]?.v);
   // WordRow: Igbo + flag, English (· section), optional strength meter, speaker.
   function wordRow(it, sub, strength, opens) { // opens: the text is a button for the word's detail view
-    const side = (strength === undefined ? "" : `<span class="mi-strength" title="Strength ${strength}/5" aria-label="Strength ${strength} of 5">${[1, 2, 3, 4, 5].map((n) => `<i class="${n <= strength ? "is-on" : ""}"></i>`).join("")}</span>`) + speakerBtn(it, false);
+    const side = (strength === undefined ? "" : `<span class="mi-strength" title="Strength ${strength}/5" aria-label="Strength ${strength} of 5">${[1, 2, 3, 4, 5].map((n) => `<i class="${n <= strength ? "is-on" : ""}"></i>`).join("")}</span>`) + voiceBtn(it, false);
     const p = opens ? "span" : "p", main = opens ? `button type="button" data-word="${esc(it._key)}" aria-haspopup="dialog"` : "div";
     return `<div class="mi-word-row"><${main} class="mi-word-row-main"><${p} class="mi-word-row-ig mi-ig text-option">${esc(it.ig)}${it.unsure ? " " + flagHtml(famSaid(it), true) : ""}</${p}><${p} class="mi-word-row-en text-caption">${esc(sub)}</${p}></${opens ? "button" : "div"}><div class="mi-word-row-side">${side}</div></div>`;
   }
   document.addEventListener("click", (e) => {
-    const b = e.target.closest && e.target.closest("button[data-audio]");
-    if (b) { e.preventDefault(); e.stopPropagation(); playClip(b.dataset.audio, b, false, undefined, "slow" in b.dataset ? SLOW : 1); }
+    const b = e.target.closest && e.target.closest("button[data-audio], button[data-voice]");
+    if (b) { e.preventDefault(); e.stopPropagation(); if (b.dataset.voice) playVoice(b.dataset.voice, b); else playClip(b.dataset.audio, b, false, undefined, "slow" in b.dataset ? SLOW : 1); }
   }, true);
+  // Read the clip as the finger goes down, so play() can still run inside the tap (iOS needs that).
+  document.addEventListener("pointerdown", (e) => { const b = e.target.closest?.("button[data-voice]"); if (b) voiceUrl(b.dataset.voice); }, true);
 
   /* ───────────── catalogue ───────────── */
   const allLessons = [];
@@ -217,6 +244,7 @@
       && each(d.levels, (l) => o(l) && o(l.r) && (l.carry === undefined || Array.isArray(l.carry)))
       && each(d.daily, (x) => o(x) && n(x.score) && n(x.total)) && each(d.xpByDay, n)
       && each(d.family, (a) => o(a) && ["yes", "diff", "unsure"].includes(a.v) && (a.alt === undefined || (typeof a.alt === "string" && a.alt.length <= 200)) && (a.date === undefined || /^\d{4}-\d\d-\d\d$/.test(a.date)))
+      && (d.famVoice === undefined || typeof d.famVoice === "boolean")
       && Object.keys(d.family || {}).every((k) => k.length <= 200) && each(d.familyAt, (k) => typeof k === "string" && k.length <= 200)
       && each(d.marks, (x) => typeof x === "string" && /^(\d{4}-\d\d-\d\d)?$/.test(x)) // milestones: id -> the day it was reached, "" when it was reached before days were kept
       && (d.rush === undefined || (o(d.rush) && ["best", "calm", "xp", "combo"].every((k) => d.rush[k] === undefined || (n(d.rush[k]) && d.rush[k] >= 0)) && (d.rush.day === undefined || typeof d.rush.day === "string"))) // Word rush: best scores with and without the timer, the longest combo, and the XP it gave on one day
@@ -1305,7 +1333,7 @@
       const it = ex.item;
       body = `<div class="mi-card mi-intro">
         <span class="mi-badge mi-badge--new text-label">New ${ex.letters ? "letter" : wordCount(it.ig) > 1 ? "phrase" : "word"}</span>
-        ${picHtml(it)}<div class="mi-intro-word"><span class="mi-ig text-word">${it._ctx && isSent(it) ? tapHtml(it) : esc(it.ig)}</span>${speakerBtn(it, true, true)}</div>
+        ${picHtml(it)}<div class="mi-intro-word"><span class="mi-ig text-word">${it._ctx && isSent(it) ? tapHtml(it) : esc(it.ig)}</span>${voiceBtn(it, true, true)}</div>
         <p class="mi-intro-gloss text-gloss mi-muted">${esc(it.en)}${flag(it)}</p>
         ${it.ex ? `<div class="mi-inset text-gloss">Example: <span class="mi-ig mi-ig-em">${it._ctx ? esc(it.ex) : tapHtml({ ig: it.ex })}</span></div>` : ""}
         ${it.note ? `<div class="mi-inset text-gloss"><b>Tip:</b> ${esc(it.note)}</div>` : ""}
@@ -1405,8 +1433,8 @@
     bindStep(ex);
     // "Hear it first": auto-play once on new cards and speaking prompts.
     if (S.autoAudio && !R.state.recall && (ex.type === "intro" || ex.type === "speak" || ex.type === "mc-lhear" || ex.type === "listen-mc" || ex.type === "listen-tap" || ex.type === "listen-type")) {
-      const a = audioFor(ex.item), btn = app.querySelector(".mi-runner-body button[data-audio]");
-      if (a) setTimeout(() => { if (R && R.queue[R.i] === ex && !R.state.answered && !ex.noAudio) playClip(a.file, btn, true); }, durBase());
+      const own = ex.type === "intro" && famPlays(ex.item), a = audioFor(ex.item), btn = app.querySelector(".mi-runner-body button[data-audio], .mi-runner-body button[data-voice]");
+      if (own || a) setTimeout(() => { if (R && R.queue[R.i] === ex && !R.state.answered && !ex.noAudio) { if (own) playVoice(ex.item.ig, btn, true); else playClip(a.file, btn, true); } }, durBase());
     }
   }
 
@@ -1689,7 +1717,7 @@
     const sol = showSol ? `Correct answer: <span class="${igSol ? "mi-ig " : ""}mi-ig-em">${igSol ? tapHtml(solution === it.ig ? it : { ig: solution }) : esc(solution)}</span>${ex.type === "listen-type" ? " means " + esc(it.en) : ""}`
       : `<span class="mi-ig mi-ig-em">${tapHtml(it)}</span> means ${esc(it.en)}`;
     foot.innerHTML = `<p class="mi-sheet-head text-heading"><span class="mi-sheet-mark">${ok ? ICON.check : ICON.close}</span>${esc(msg)}</p>
-      ${ex.type === "pic-mc" && ok ? "" : picHtml(it, "mi-pic--sm")}<div class="mi-sheet-sol text-body"><span>${sol}</span>${speakerBtn(it, false)}</div>
+      ${ex.type === "pic-mc" && ok ? "" : picHtml(it, "mi-pic--sm")}<div class="mi-sheet-sol text-body"><span>${sol}</span>${voiceBtn(it, false)}</div>
       ${!ok && (it.note || (ex.lesson && ex.lesson.tip)) ? `<p class="mi-sheet-note mi-sheet-tip text-caption"><b>Tip:</b> ${esc(shortTip(it.note || ex.lesson.tip))}</p>` : ""}
       ${it.unsure ? `<p class="mi-sheet-note text-caption">${flagHtml(true)} Still being checked with a native speaker.</p>` : ""}
       <button class="mi-btn mi-btn--block text-button${ok ? "" : " mi-btn--danger"}" id="cont">Continue</button>`;
@@ -2172,12 +2200,12 @@
   function viewGuide(unitId) {
     const sec = C.sections.find((s) => s.id === unitId && !s.reference);
     if (!sec) { go("home"); return; }
-    const g = guideData(sec), exRow = (e) => `<div class="mi-word-row"><div class="mi-word-row-main"><p class="mi-word-row-ig mi-ig text-option">${esc(e.ig)}</p><p class="mi-word-row-en text-caption">${esc(e.en)}</p></div><div class="mi-word-row-side">${speakerBtn({ ig: e.ig }, false)}</div></div>`;
+    const g = guideData(sec), exRow = (e) => `<div class="mi-word-row"><div class="mi-word-row-main"><p class="mi-word-row-ig mi-ig text-option">${esc(e.ig)}</p><p class="mi-word-row-en text-caption">${esc(e.en)}</p></div><div class="mi-word-row-side">${voiceBtn({ ig: e.ig }, false)}</div></div>`;
     app.innerHTML = `<button class="mi-link text-button" id="back">${ICON.back}Back</button>
       <section style="${secVar(sec)}"><div class="mi-unit-banner mi-unit-banner--guide"><div class="mi-unit-banner-main">
         <p class="text-label mi-unit-kicker">Guidebook · ${esc(sec.title)}</p><h1 class="text-title">${esc(g.goal)}</h1>${sec.igTitle ? `<p class="mi-ig text-gloss">${esc(sec.igTitle)}</p>` : ""}</div></div></section>
       <div class="mi-card mi-card--rows"><h2 class="text-heading">${ICON.star}Key phrases</h2>
-        ${g.phrases.map((p) => `<div class="mi-word-row mi-kp"><div class="mi-word-row-main"><p class="mi-word-row-ig mi-ig text-word">${esc(p.ig)}${p.flag ? " " + flagHtml(false) : ""}</p><p class="mi-word-row-en text-gloss">${esc(p.en)}</p>${p.note ? `<p class="text-caption mi-muted">${esc(p.note)}</p>` : ""}</div><div class="mi-word-row-side">${speakerBtn({ ig: p.ig }, false)}</div></div>`).join("")}
+        ${g.phrases.map((p) => `<div class="mi-word-row mi-kp"><div class="mi-word-row-main"><p class="mi-word-row-ig mi-ig text-word">${esc(p.ig)}${p.flag ? " " + flagHtml(false) : ""}</p><p class="mi-word-row-en text-gloss">${esc(p.en)}</p>${p.note ? `<p class="text-caption mi-muted">${esc(p.note)}</p>` : ""}</div><div class="mi-word-row-side">${voiceBtn({ ig: p.ig }, false)}</div></div>`).join("")}
         ${g.phrases.some((p) => p.flag) ? `<p class="text-caption mi-muted mi-mt-3">${flagHtml(false)} marks phrases still being checked with a native speaker.</p>` : ""}</div>
       ${g.tips.map((t) => `<div class="mi-card"><h2 class="text-heading">${ICON.book}${esc(t.title)}</h2><p class="text-body">${esc(t.body)}</p>${(t.ex || []).length ? `<div class="mi-card--rows">${t.ex.map(exRow).join("")}</div>` : ""}</div>`).join("")}
       <div class="mi-card mi-card--rows"><details><summary>Words in this unit</summary>${sec.lessons.filter((l) => l.type !== "letters").map((l) => `<h3 class="text-label mi-muted">${esc(l.title)}</h3>${l.items.map((it) => wordRow(it, it.en)).join("")}`).join("")}</details></div>
@@ -3091,6 +3119,7 @@
   function openWord(key, trigger) {
     closeSheet(true);
     const { item: it, lesson: les } = itemIndex[key];
+    const said = S.family?.[it.ig], theirs = said?.v === "diff" && famOn() && famClips.has(it.ig);
     const ex = les.type === "letters" ? [] : examplesFor(it.ig, examplePool()); // a single letter is not a word in a sentence
     const el = document.createElement("div");
     el.className = "mi-pop";
@@ -3098,11 +3127,12 @@
       <div class="grip"></div>
       <button class="mi-close mi-pop-x" data-close aria-label="Close">${ICON.close}</button>
       ${picHtml(it, "mi-pic--sm")}<h2 class="text-title mi-ig" id="pop-t">${esc(it.ig)}</h2>
-      <div class="mi-meaning-row"><p class="text-gloss">${esc(it.en)}</p>${speakerBtn(it, false)}</div>
+      <div class="mi-meaning-row"><p class="text-gloss">${esc(it.en)}</p>${voiceBtn(it, false)}</div>
+      ${said?.v === "diff" && (said.alt || theirs) ? `<div class="mi-meaning-row"><p class="text-gloss">Your family says${said.alt ? `: <span class="mi-ig mi-ig-em" lang="ig">${esc(said.alt)}</span>` : " it like this"}</p>${theirs ? famBtn(it.ig, "Play how your family says it") : ""}</div>` : ""}
       ${it.note ? `<p class="text-caption">${esc(it.note)}</p>` : ""}
       ${it.unsure ? `<p class="text-caption">${flagHtml(true)} Still being checked with a native speaker.</p>` : ""}
       <p class="text-caption mi-muted">${esc(reviewText(key))}</p>
-      ${ex.length ? `<h3 class="text-label mi-muted">Examples</h3>${ex.map((x) => `<div class="mi-pat-ex mi-meaning-row mi-mt-2"><p><span class="mi-ig text-option">${esc(x.ig)}</span>${x.unsure ? " " + flagHtml(false) : ""}<br><span class="text-caption mi-muted">${esc(x.en)}${x.story ? ` · Story: ${esc(x.story)}` : ""}</span></p>${audioFor(x) ? speakerBtn(x, false) : ""}</div>`).join("")}` : ""}</div>`;
+      ${ex.length ? `<h3 class="text-label mi-muted">Examples</h3>${ex.map((x) => `<div class="mi-pat-ex mi-meaning-row mi-mt-2"><p><span class="mi-ig text-option">${esc(x.ig)}</span>${x.unsure ? " " + flagHtml(false) : ""}<br><span class="text-caption mi-muted">${esc(x.en)}${x.story ? ` · Story: ${esc(x.story)}` : ""}</span></p>${audioFor(x) || famPlays(x) ? voiceBtn(x, false) : ""}</div>`).join("")}` : ""}</div>`;
     document.body.appendChild(el);
     sheetEl = el; sheetTrigger = trigger;
     el.querySelectorAll("[data-close]").forEach((b) => b.onclick = () => closeSheet());
@@ -3192,6 +3222,7 @@
       </div>
       <div class="mi-card"><h2 class="text-heading">${ICON.chat}Family check</h2>
         <p class="text-body">Ask a relative who speaks Igbo to check words and record how they say them.</p>
+        ${famSwitch()}
         <button class="mi-btn mi-btn--secondary mi-btn--block text-button" data-route="family">Open family check</button></div>
       <div class="mi-card"><h2 class="text-heading">${ICON.mic}Speaking</h2>
         <label class="mi-toggle text-body">Include speaking exercises in lessons and the daily test<input type="checkbox" role="switch" id="speak-on" ${S.speakOn ? "checked" : ""}></label>
@@ -3242,6 +3273,7 @@
       if (save(() => { S.autoAudio = v; }, { rollback: true })) { refreshStats(); toast(S.autoAudio ? "Auto-play on" : "Auto-play off"); }
       else e.target.checked = S.autoAudio;
     };
+    bindFamSwitch();
     const sr = document.getElementById("speak-retry"); if (sr) sr.onclick = () => { if (save(() => { S.speakAuto = true; }, { rollback: true })) { refreshStats(); viewMore(); } };
     const ib = document.getElementById("install");
     if (ib) ib.onclick = async () => {
@@ -3264,7 +3296,7 @@
           syncFromStorage();
           let prevBackup = null; try { prevBackup = localStorage.getItem(BACKUP_KEY); } catch (e) {}
           try { localStorage.setItem(BACKUP_KEY, JSON.stringify(S)); } catch (e) { return toast("Couldn't keep a backup copy, so nothing was changed."); }
-          if (!save(() => { S = Object.assign(defaults(), d); migrateState(); }, { replace: true, rollback: true })) {
+          if (!save(() => { S = Object.assign(defaults(), famKeep(d)); migrateState(); }, { replace: true, rollback: true })) {
             try { if (prevBackup === null) localStorage.removeItem(BACKUP_KEY); else localStorage.setItem(BACKUP_KEY, prevBackup); } catch (e) {}
             refreshStats(); viewMore();
             return;
@@ -3286,8 +3318,8 @@
       askReplace(d, "Restore the backup copy?", "Restore");
     };
     document.getElementById("reset").onclick = () => {
-      if (confirm("Delete ALL progress? This cannot be undone.")) {
-        if (save(() => { S = defaults(); }, { replace: true, rollback: true })) { refreshStats(); go("home"); }
+      if (confirm("Delete ALL progress? This cannot be undone. Family recordings on this device stay, with the answers given for them. You can delete them in Family check.")) {
+        if (save(() => { S = famKeep(defaults()); }, { replace: true, rollback: true })) { refreshStats(); go("home"); }
       }
     };
   }
@@ -3321,6 +3353,22 @@
       } catch (e) { db.close(); rej(e); }
     };
   });
+  const famLoad = () => famDb("readonly", (s) => s.getAllKeys()).then((keys) => { famClips = new Set(keys); });
+  // Resetting or replacing progress leaves the clips, so their verdicts stay too: without "We say it differently" a clip would play as the taught word.
+  function famKeep(d) {
+    const kept = Object.entries(S.family || {}).filter(([ig]) => famClips.has(ig));
+    return kept.length ? { ...d, family: { ...d.family, ...Object.fromEntries(kept) } } : d;
+  }
+  const famSwitch = () => `<label class="mi-toggle text-body">Family voices<input type="checkbox" role="switch" id="fam-voice" aria-describedby="fam-voice-note" ${famOn() ? "checked" : ""} ${famClips.size ? "" : "disabled"}></label>
+        <p class="text-caption mi-muted" id="fam-voice-note">${famClips.size ? "Plays your family's recordings on cards, answers, word lists and the phrasebook. Questions keep the app's own recordings." : "Record a word in Family check to hear your family here."}</p>`;
+  function bindFamSwitch() {
+    const box = document.getElementById("fam-voice");
+    if (box) box.onchange = () => {
+      const v = box.checked;
+      if (save(() => { S.famVoice = v; }, { rollback: true })) toast(v ? "Family voices on" : "Family voices off");
+      else box.checked = famOn();
+    };
+  }
   // Rows for QUESTIONS-FOR-PARENT.md. Markdown signs and line breaks in an answer must not break the table.
   function famText(answers, clips) {
     const cell = (s) => String(s ?? "").replace(/\s+/g, " ").trim().replace(/[\\`*_[\]<>|]/g, "\\$&");
@@ -3336,7 +3384,7 @@
   }
   function viewFamily() {
     famIntro();
-    famDb("readonly", (s) => s.getAllKeys()).then((keys) => { famClips = new Set(keys); famStore = true; }, () => { famStore = false; })
+    famLoad().then(() => { famStore = true; }, () => { famStore = false; })
       .then(() => { if (!fam && document.getElementById("fam-intro")) famIntro(); });
   }
   function famIntro(note) {
@@ -3353,6 +3401,7 @@
       <div class="mi-card"><p class="text-body">Hand the phone to someone in your family who speaks Igbo. They see one word at a time and say if it is right.</p>
         <p class="text-gloss">Stop whenever you like. It carries on from the same word next time.</p>
         ${list("unsure")}${list("audio")}</div>
+      ${famClips.size ? `<div class="mi-card"><h2 class="text-heading">${ICON.speaker}Hear them in the app</h2>${famSwitch()}</div>` : ""}
       <div class="mi-card"><h2 class="text-heading">Send the answers on</h2>
         <p class="text-gloss">Answers do not change the lessons by themselves. Someone reads them first.</p>
         <button class="mi-btn mi-btn--block text-button" id="fam-share" ${n ? "" : "disabled"}>Share answers (${n})</button>
@@ -3360,7 +3409,15 @@
         <div id="fam-out"></div></div>
       <div class="mi-card"><h2 class="text-heading">${ICON.lock}Private</h2>
         <p class="text-gloss">${famStore ? "Recordings stay in this browser on this device. They are never uploaded and are not in your progress backup, so export them to keep a copy." : "This browser can't keep recordings here. Answers still work."}</p>
-        <p class="text-gloss">Answers are saved with your progress. They leave this device only if you share them or export a backup.</p></div>`;
+        <p class="text-gloss">Answers are saved with your progress. They leave this device only if you share them or export a backup.</p>
+        ${famClips.size ? `<button class="mi-btn mi-btn--danger mi-btn--small mi-btn--block text-button" id="fam-clear">Delete family recordings</button>` : ""}</div>`;
+    bindFamSwitch();
+    const clear = document.getElementById("fam-clear");
+    if (clear) clear.onclick = () => confirmBox("Delete family recordings?", `This deletes every family recording on this device (${famClips.size}). They can't be brought back, so export them first to keep a copy. Answers stay.`, "Delete recordings", async () => {
+      try { await famDb("readwrite", (s) => s.clear()); } catch (e) { return toast("The recordings could not be deleted. Try again."); }
+      famClips.clear(); stopAudio();
+      if (!fam && document.getElementById("fam-intro")) { famIntro("Family recordings deleted."); app.focus({ preventScroll: true }); }
+    });
     document.getElementById("back").onclick = () => backTo("more");
     app.querySelectorAll("[data-fam]").forEach((b) => b.onclick = () => {
       const mode = b.dataset.fam, l = famList(mode), at = l.findIndex((it) => it.ig === S.familyAt?.[mode]);
@@ -3501,6 +3558,7 @@
         <span class="mi-letter-ex mi-ig text-caption">${esc(word)}</span>${meaning ? `<span class="mi-letter-mean text-caption mi-muted">${esc(meaning)}</span>` : ""}
         <span class="mi-letter-say text-caption mi-muted">${esc(String(it.en).replace(/^(vowel|letter) '[^']*' — /, ""))}</span>`;
       const label = `${it.ig}${word ? ", " + word : ""}${meaning ? ", " + meaning : ""}`;
+      if (famPlays(it)) return `<button type="button" class="mi-letter" data-voice="${esc(it.ig)}" aria-label="Play ${esc(label)}, family recording">${body}<span class="text-caption mi-muted">Family</span></button>`;
       if (a) return `<button type="button" class="mi-letter" data-audio="${esc(a.file)}" aria-label="Play ${esc(label)}">${body}</button>`;
       return `<div class="mi-letter mi-letter--quiet">${body}<a class="mi-link text-caption" href="${listenUrl(it.ig)}" target="_blank" rel="noopener" aria-label="Hear ${esc(it.ig)} on Nkọwa okwu (opens a new tab)">Nkọwa okwu</a></div>`;
     };
@@ -3559,8 +3617,8 @@
       const i = list.push(it) - 1, a = audioFor(it);
       return `<li class="mi-card mi-phrase"><p class="text-title">${esc(it.en)}</p><p class="mi-ig text-option" lang="ig">${esc(it.ig)}${it.unsure ? " " + flagHtml(true) : ""}</p>
         ${it.note ? `<p class="text-caption mi-muted">${esc(it.note)}</p>` : ""}
-        ${a ? `<p class="text-caption mi-muted" data-net="${i}" hidden>Sound needs the internet the first time.</p>` : `<p class="text-caption mi-muted">No recording yet. The grey speaker needs the internet.</p>`}
-        <div class="mi-phrase-act">${speakerBtn(it, false)}<button type="button" class="mi-btn mi-btn--secondary text-button" data-show="${i}" aria-label="Show to someone: ${esc(it.en)}">Show to someone</button></div></li>`;
+        ${famPlays(it) ? "" : a ? `<p class="text-caption mi-muted" data-net="${i}" hidden>Sound needs the internet the first time.</p>` : `<p class="text-caption mi-muted">No recording yet. The grey speaker needs the internet.</p>`}
+        <div class="mi-phrase-act">${voiceBtn(it, false)}<button type="button" class="mi-btn mi-btn--secondary text-button" data-show="${i}" aria-label="Show to someone: ${esc(it.en)}">Show to someone</button></div></li>`;
     };
     const block = (keys) => `<ul class="mi-phrases">${phraseItems(keys).map(row).join("")}</ul>`;
     app.innerHTML = `<button class="mi-link text-button" id="back">${ICON.back}Back</button>
@@ -3584,7 +3642,7 @@
     d.className = "mi-show";
     d.setAttribute("aria-label", "Show to someone");
     d.innerHTML = `<p class="mi-show-ig mi-ig" lang="ig">${esc(it.ig)}</p><p class="text-body mi-muted">${esc(it.en)}</p>${it.unsure ? `<p>${flagHtml(true)}</p>` : ""}
-      <div class="mi-phrase-act">${speakerBtn(it, false)}<button type="button" class="mi-btn text-button" autofocus>Close</button></div>`;
+      <div class="mi-phrase-act">${voiceBtn(it, false)}<button type="button" class="mi-btn text-button" autofocus>Close</button></div>`;
     d.querySelector(".mi-btn").onclick = () => d.close();
     d.onclose = () => { stopAudio(); d.remove(); };
     d.onkeydown = (e) => { if (e.key === "Escape") e.stopPropagation(); }; // Escape closes this, not the screen behind
@@ -3729,7 +3787,9 @@
     if (!document.hidden && syncFromStorage()) onExternalSync();
   });
   window.addEventListener("pagehide", interruptListen);
-  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { tapHtml, meaningHtml, learnedItems, listenPool, planListen, startListen, listenAct, leaveRun, playClip, stopAudio, units, nextSkill, okState, typedGrade, grade, save, liveStreak, markActive, finishRun, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, buildReview, buildLesson, altType, submit, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx, dlgTf, plain, enOverlap, numVal, picOpts, picClash, PIC_CLASH, wordRank, examplesFor, learnedWords, dueWords, roundPool, buildRound, startRound, renderRoute, buildTest, startTest, PHRASEBOOK, phraseItems, famList, famText, famFile, partQueue, partRoles, partClash, itemForIg, startRush, beginRush, rushPool, rushQuestion, rushScore, answerRush, okListenType, startRun, renderStep, metWords, tomorrowLine, sayPhrase, recallHint, MARKS, LEVELS, knownWords, newMarks, earContrasts, planEars, startEars, openEars, answerEars, finishEars });
+  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { tapHtml, meaningHtml, learnedItems, listenPool, planListen, startListen, listenAct, leaveRun, playClip, stopAudio, units, nextSkill, okState, typedGrade, grade, save, liveStreak, markActive, finishRun, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, buildReview, buildLesson, altType, submit, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx, dlgTf, plain, enOverlap, numVal, picOpts, picClash, PIC_CLASH, wordRank, examplesFor, learnedWords, dueWords, roundPool, buildRound, startRound, renderRoute, buildTest, startTest, PHRASEBOOK, phraseItems, famList, famText, famFile, partQueue, partRoles, partClash, itemForIg, startRush, beginRush, rushPool, rushQuestion, rushScore, answerRush, okListenType, startRun, renderStep, metWords, tomorrowLine, sayPhrase, recallHint, MARKS, LEVELS, knownWords, newMarks, earContrasts, planEars, startEars, openEars, answerEars, finishEars, famPlays, voiceBtn, speakerBtn, playVoice, famKeep, famClips: () => famClips });
   stampMarks();
   renderRoute();
+  // The list of clips arrives just after the first screen: draw it again so its speakers can use them.
+  famLoad().then(() => { if (famOn() && !R && !fam && !history.state?.run && (!sheetEl || String(history.state?.sheet || "").startsWith("word:"))) renderRoute(); }, () => {});
 })();
