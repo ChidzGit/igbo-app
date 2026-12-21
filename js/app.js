@@ -2955,7 +2955,7 @@
   const weekOf = (day) => { const [y, m, d] = day.split("-").map(Number); return addDays(day, -(new Date(y, m - 1, d).getDay() + 6) % 7); };
   function missionPool() {
     const learned = new Set(learnedItems().map(({ it }) => it));
-    return [...new Set(PHRASEBOOK.filter((p) => MISSION.groups.includes(p.id)).flatMap((p) => phraseItems(p.say)))].filter((it) => !it.unsure && learned.has(it));
+    return [...new Set(PHRASEBOOK.filter((p) => MISSION.groups.includes(p.id)).flatMap((p) => phraseItems(p.say)))].filter((it) => !it.unsure && learned.has(it) && plain(it.ig).length > 3); // not "Ee" or "Mba" alone
   }
   // Phrases never said to anyone first, from a place that moves on each week, then the ones said longest ago.
   function missionOrder(week, pool) {
