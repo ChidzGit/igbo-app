@@ -422,7 +422,7 @@
     if (parts.length < 2 || parts.some((x) => !/\p{L}/u.test(x))) return `<span class="text-word">${esc(en)}</span>`;
     return `<span class="text-word">${esc(parts[0])}</span><span class="mi-prompt-alt text-caption mi-muted">also: ${esc(parts.slice(1).join(" / "))}</span>`;
   }
-  const wordCount = (s) => String(s).trim().split(/\s+/).filter(Boolean).length;
+  const wordCount = memo((s) => String(s).trim().split(/\s+/).filter(Boolean).length);
   const cleanTok = (t) => String(t).normalize("NFC").toLowerCase().replace(/[.,!?;:…"“”]+$/u, "").replace(/^["“”]+/u, "");
   // Place in the course, for choosing wrong answers only. What a learner may be asked comes from shownSoFar().
   const lessonPos = new Map(), firstTaught = new Map(); // lesson -> place in the path; word -> place of the first lesson that teaches it
@@ -496,14 +496,20 @@
   // In Meet, wrong options are things the learner has been shown; others only fill the gap. Outside Meet nothing counts as met, so the pick is unchanged.
   const metInMeet = (of) => new Set(R?.level === "meet" ? Object.keys(S.words).flatMap((k) => itemIndex[k] ? of(itemIndex[k].item) : []) : []);
   function pickMet(list, n, isMet) { const out = pickRanked(list.filter(isMet), n); return out.concat(pickRanked(list.filter((x) => !isMet(x)), n - out.length)); }
-  function distract(item, field, n) {
+  // The fixed part of each candidate's score, by position in ALL_ITEMS() (NaN = never offered). Items never change, so it is worked out once.
+  const distractScores = { ig: new WeakMap(), en: new WeakMap() };
+  function scoreDistractors(item, field) {
+    let out = distractScores[field].get(item);
+    if (out) return out;
     // Never offer a distractor that shares the Igbo OR English text with the answer
     // (e.g. "Ọ dị mma" appears in two lessons with slightly different glosses), nor one
     // that is an accepted alternative answer, nor two options with the same text.
     const answers = new Set([item.ig, ...(item.alt || [])].map(shown));
     const ctx = item._ctx || {}, kind = kindOf(item), isLetter = kind === "letter", num = numOf(item), nv = numVal(item);
-    const scored = [];
-    for (const p of ALL_ITEMS()) {
+    const all = ALL_ITEMS();
+    out = new Float64Array(all.length).fill(NaN);
+    for (let i = 0; i < all.length; i++) {
+      const p = all[i];
       if (p === item || shown(p.ig) === shown(item.ig) || shown(p.en) === shown(item.en)) continue;
       if ([p.ig, ...(p.alt || [])].some((a) => answers.has(shown(a)))) continue;
       if (!isLetter && (enOverlap(item, p) || plain(p.ig) === plain(item.ig) || (nv !== null && numVal(p) === nv))) continue; // same meaning, a tone/dot twin or the same number = also a right answer
@@ -521,8 +527,14 @@
       }
       const pn = numOf(p);
       if (num !== null && pn !== null) s += 3 / (1 + Math.abs(Math.log((pn + 1) / (num + 1))) * 3); // neighbouring numbers
-      scored.push({ p, s: s + Math.random() * 0.8 });
+      out[i] = s;
     }
+    distractScores[field].set(item, out);
+    return out;
+  }
+  function distract(item, field, n) {
+    const base = scoreDistractors(item, field), scored = [];
+    ALL_ITEMS().forEach((p, i) => { if (!Number.isNaN(base[i])) scored.push({ p, s: base[i] + Math.random() * 0.8 }); });
     const met = metInMeet((p) => [p._key]), isMet = (p) => met.has(p._key);
     scored.sort((a, b) => isMet(b.p) - isMet(a.p) || b.s - a.s);
     const top = [], seen = new Set([shown(item[field])]);
