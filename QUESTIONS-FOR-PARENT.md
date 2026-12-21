@@ -773,3 +773,16 @@ The app now shows a picture on the card of 20 early words (More → Sources says
 | U6 | mmanụ | The picture is red palm oil. Is that right for mmanụ? | |
 | U7 | oroma | The picture is a green Nigerian orange. Is that right? | |
 | U8 | onye, nwoke, nwaanyị, nwa, nwa nwoke, nwa nwaanyị | Do the people's clothes look like everyday Nigerian clothes? | |
+
+## V. Sharp ears pairs (Dec 2026)
+
+Sharp ears (on the Letters tab) plays one of two words and asks which it was. Please listen to both recordings. The two should differ only in the sound named.
+
+| # | Sound | Words to compare | Question | Parent says |
+|---|-------|------------------|----------|-------------|
+| V1 | dots | nso / nsọ, oji / ọjị, ukwu / ụkwụ, ntutu / ntụtụ | Can you clearly hear which word is which? Does the tone also change? | |
+| V2 | b / gb | mba / mgba, ebe / egbe, mbe / mgbe | Can you clearly hear b and gb? | |
+| V3 | ọ / ụ | ọgwụ / ụgwọ, anọ / anụ, ọtụtụ / ụtụtụ | Are these fair pairs for a beginner? | |
+| V4 | a / ọ | anụ / ọnụ, akụkọ / ọkụkọ, arụ / ọrụ, nkwa / Nkwọ, anya / ọnya | Are these fair pairs for a beginner? | |
+| V5 | o / u | ole / ule, obi / ubi, okwu / ukwu | Are these fair pairs for a beginner? | |
+| V6 | e / i | ire / iri, ebe / ibe, ise / isi, ezé / ezi | Are these fair pairs for a beginner? | |
