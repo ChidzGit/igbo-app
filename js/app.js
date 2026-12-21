@@ -2498,7 +2498,7 @@
       if (again && !MINUTES.some(([, xp]) => xp === S.goal)) goals.push(["check", "Keep my goal", S.goal + " XP a day", S.goal]);
       ask(2, "How long each day?", goals, (g) => {
         endWelcome(KNOWS[k][0], goals[g][3]);
-        const next = !k && nextSkill();
+        const next = !k && isNew() && nextSkill(); // someone with progress goes Home, not into a lesson
         if (next) playSkill(next);
       });
       document.getElementById("ask").focus();
