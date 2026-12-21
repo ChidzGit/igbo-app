@@ -239,6 +239,26 @@ test("family check: stored answers are validated, order follows the learner, sha
   assert.match(dbg.famFile(1, "../../x", "audio/mp4"), /^001-x\.m4a$/);
 });
 
+test("family voices: only an unquestioned clip stands for the word, and questions never see one", () => {
+  const plain0 = { xp: 5, completed: {}, words: {} }, words = lessons.filter((l) => l.type !== "letters").flatMap((l) => l.items), silent = words.find((it) => !base.W.AUDIO[it.ig]);
+  const [yes, none, diff, unsure] = words.filter((it) => base.W.AUDIO[it.ig]);
+  const r = load({ [KEY]: JSON.stringify({ ...plain0, family: { [yes.ig]: { v: "yes" }, [diff.ig]: { v: "diff", alt: "x" }, [unsure.ig]: { v: "unsure" } } }) }), d = r.dbg;
+  const say = (it) => /data-voice/.test(d.voiceBtn(it));
+  assert.ok(![yes, none, diff, unsure, silent].some(say), "no clips, no family speakers");
+  [yes, none, diff, unsure, silent].forEach((it) => d.famClips().add(it.ig));
+  assert.deepStrictEqual([yes, none, diff, unsure, silent].map(say), [true, true, false, false, true]);
+  assert.ok(d.voiceBtn(silent).includes("family recording") && d.voiceBtn(diff).includes(r.W.AUDIO[diff.ig].file));
+  assert.ok(!/data-voice/.test(d.speakerBtn(yes)), "questions keep the app's own recording");
+  assert.ok(!d.okListenMc(silent) && !d.okListenTap(silent), "a family clip never makes a listening question");
+  assert.ok(d.famList("audio").some((it) => it.ig === silent.ig), "it still counts as having no app recording");
+  d.S.famVoice = false; assert.ok(![yes, none, silent].some(say)); delete d.S.famVoice;
+  assert.ok(d.okState({ ...plain0, famVoice: false }) && !d.okState({ ...plain0, famVoice: "no" }));
+  // Reset or import: the clips stay, so what was said about them stays too.
+  const kept = d.famKeep({ ...plain0, family: { [diff.ig]: { v: "yes" }, other: { v: "yes" } } }).family;
+  assert.strictEqual(kept[diff.ig].v, "diff"); assert.strictEqual(kept.other.v, "yes");
+  d.famClips().clear(); assert.ok(!("family" in d.famKeep({ ...plain0 })), "nothing to keep without clips");
+});
+
 test("normal and old-format profiles load and save with nothing lost", () => {
   const [A, B] = lessons, a1 = A.items[0].ig, b1 = B.items[0].ig;
   const normal = {
@@ -1427,6 +1447,14 @@ test("listen: when the streak cannot be saved the session still completes and th
   }
   let first = true; const R = await open(greet, () => (first ? ((first = false), empty) : ok));
   assert.strictEqual(R.gap, ""); assert.ok(R.deck.length >= 6 && R.deck.every((x) => x.sec === greet));
+  { // family voices: this fake browser has no IndexedDB, so every clip is unreadable
+    const s = stage({ [KEY]: JSON.stringify({ xp: 5, completed: {}, words: {}, family: { "Mba": { v: "diff" } } }) }), file = s.W.AUDIO["Ndewo"].file, silent = lessons.flatMap((l) => l.items).find((it) => !s.W.AUDIO[it.ig]).ig;
+    await s.dbg.playVoice("Ndewo"); assert.ok(s.log.pop().play.endsWith(file), "falls back to the app's recording");
+    const plays = s.log.length; await s.dbg.playVoice("Mba"); await s.dbg.playVoice(silent); assert.strictEqual(s.log.length, plays, "never the app's word as the family's version");
+    assert.strictEqual(s.toasts.filter((x) => x === "Could not play this sound.").length, 2);
+    const late = s.dbg.playVoice("Ndewo"); s.dbg.stopAudio(); await late; assert.strictEqual(s.log.length, plays, "stopped while loading");
+    n++; console.log("ok  family voices: a clip that cannot be read falls back to the app's recording");
+  }
   n++; console.log("ok  listen: an empty recording counts as missing, and a unit without working recordings says so");
   console.log(DONE);
 })();
