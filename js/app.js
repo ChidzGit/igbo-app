@@ -4123,7 +4123,7 @@
       e.preventDefault();
       app.querySelector(`[data-turn="${e.key === "ArrowLeft" ? -1 : 1}"]`)?.click();
     }
-    if (e.key === "Escape") (document.getElementById("back") || document.getElementById("fam-stop"))?.click();
+    if (e.key === "Escape") (document.getElementById("back") || document.getElementById("fam-stop") || (curView === "welcome" && document.getElementById("skip")))?.click?.();
   });
   let clicked = null;
   document.addEventListener("pointerdown", (e) => {
