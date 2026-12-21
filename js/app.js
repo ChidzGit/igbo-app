@@ -26,6 +26,16 @@
   const tagIgbo = (root) => root.querySelectorAll(".mi-ig:not([lang]):not([aria-label]), #built.mi-ig > :not([lang])").forEach((el) => el.setAttribute("lang", "ig"));
   if (window.MutationObserver) new MutationObserver(() => tagIgbo(document)).observe(document.body, { childList: true, subtree: true });
 
+  // One live region that is always on the page (index.html): a region added along with its text is often not read.
+  const announce = (html) => { const el = document.getElementById("say"); if (el) el.innerHTML = html; };
+  function announceSheet(sheet) {
+    const copy = sheet.cloneNode?.(true);
+    if (!copy) return;
+    copy.querySelectorAll("button, a").forEach((b) => b.matches(".mi-tap") ? b.replaceWith(b.textContent) : b.remove()); // words stay, controls go
+    tagIgbo(copy);
+    announce(copy.innerHTML);
+  }
+
   /* Interface icons: inline SVG, 24×24, 2px round stroke, currentColor (design system v2). */
   const svg = (inner, cls) => `<svg class="mi-icon${cls ? " " + cls : ""}" viewBox="0 0 24 24" aria-hidden="true">${inner}</svg>`;
   const ICON = {
@@ -1512,8 +1522,8 @@
       R.state.left = shuffle(ex.items); R.state.right = shuffle(ex.items); R.state.done = 0; R.state.mistakes = 0;
       body = `${head(INSTR.match)}
         <div class="mi-match">
-          <div class="mi-choices">${R.state.left.map((it) => `<button class="mi-choice mi-ig text-option" data-side="l" data-key="${esc(it._key)}">${esc(it.ig)}</button>`).join("")}</div>
-          <div class="mi-choices">${R.state.right.map((it) => `<button class="mi-choice text-option" data-side="r" data-key="${esc(it._key)}">${esc(ex.lesson.type === "letters" ? it.en.split(" — ")[1] || it.en : it.en)}</button>`).join("")}</div>
+          <div class="mi-choices">${R.state.left.map((it) => `<button class="mi-choice mi-ig text-option" data-side="l" aria-pressed="false" data-key="${esc(it._key)}">${esc(it.ig)}</button>`).join("")}</div>
+          <div class="mi-choices">${R.state.right.map((it) => `<button class="mi-choice text-option" data-side="r" aria-pressed="false" data-key="${esc(it._key)}">${esc(ex.lesson.type === "letters" ? it.en.split(" — ")[1] || it.en : it.en)}</button>`).join("")}</div>
         </div>`;
       foot = btn("check", "Continue").replace(">Continue", " disabled>Continue");
     }
@@ -1528,6 +1538,7 @@
     </div>`;
     window.scrollTo(0, 0);
     stopAudio();
+    announce("");
     bindStep(ex);
     showTip();
     // "Hear it first": auto-play once on new cards and speaking prompts.
@@ -1583,12 +1594,13 @@
       app.querySelectorAll(".mi-match .mi-choice").forEach((b) => b.onclick = () => {
         if (b.classList.contains("is-matched") || b.classList.contains("is-correct")) return;
         if (!sel || sel.dataset.side === b.dataset.side) {
-          if (sel) sel.classList.remove("is-selected");
-          sel = b; b.classList.add("is-selected"); return;
+          if (sel) { sel.classList.remove("is-selected"); sel.setAttribute("aria-pressed", "false"); }
+          sel = b; b.classList.add("is-selected"); b.setAttribute("aria-pressed", "true"); return;
         }
         const ok = sel.dataset.key === b.dataset.key;
         const pair = [sel, b]; sel = null;
-        pair.forEach((x) => { x.classList.remove("is-selected"); x.classList.add(ok ? "is-correct" : "is-wrong"); });
+        pair.forEach((x) => { x.classList.remove("is-selected"); x.setAttribute("aria-pressed", "false"); x.classList.add(ok ? "is-correct" : "is-wrong"); });
+        announce(`${ok ? "Matched" : "Not a match"}: ${pair.map((x) => x.dataset.side === "l" ? `<span lang="ig">${esc(x.textContent)}</span>` : esc(x.textContent)).join(", ")}.`);
         save(() => { const [a, b] = pair.map((x) => x.dataset.key); grade(a, ok, false, b); if (!ok) grade(b, false, false, a); });
         if (!ok) { R.state.mistakes++; pair.forEach((x) => { const v = itemIndex[x.dataset.key]; if (v) R.missed.set(v.item._key, v.item); }); }
         setTimeout(() => {
@@ -1809,7 +1821,6 @@
     });
     const foot = document.getElementById("foot");
     foot.className = "mi-sheet " + (ok ? "mi-sheet--correct" : "mi-sheet--wrong");
-    foot.setAttribute("role", "status");
     const praise = pick(["Ọ dị mma! (Good!)", "Jisie ike! (Well done!)", "Ezigbo! (Excellent!)", "Correct!"], 1)[0];
     const msg = ok ? (almost ? almost.replace(/[:\s]+$/, "") : praise) : "Not quite.";
     const showSol = !ok || almost;
@@ -1823,6 +1834,7 @@
       ${!ok && (it.note || (ex.lesson && ex.lesson.tip)) ? `<p class="mi-sheet-note mi-sheet-tip text-caption"><b>Tip:</b> ${esc(shortTip(it.note || ex.lesson.tip))}</p>` : ""}
       ${it.unsure ? `<p class="mi-sheet-note text-caption">${flagHtml(true)} Still being checked with a native speaker.</p>` : ""}
       <button class="mi-btn mi-btn--block text-button${ok ? "" : " mi-btn--danger"}" id="cont">Continue</button>`;
+    announceSheet(foot);
     const cont = document.getElementById("cont");
     cont.focus();
     const shownAt = Date.now();
@@ -3192,9 +3204,9 @@
     document.getElementById("ear-say").textContent = "Play both and compare.";
     document.getElementById("ear-opts").innerHTML = its.map((it, j) => `<div class="mi-choice${it === ex.ask ? " is-correct" : j === k ? " is-wrong" : ""}">${earWord(it, ex.at)}<span class="text-caption">${esc(earMeaning(it))}</span>${speakerBtn(it, false)}<span class="ears-mark text-label">${it === ex.ask ? ICON.check + "You heard this" : j === k ? ICON.close + "Your answer" : ""}</span></div>`).join("");
     foot.className = "mi-sheet " + (ok ? "mi-sheet--correct" : "mi-sheet--wrong");
-    foot.setAttribute("role", "status");
     foot.innerHTML = `<p class="mi-sheet-head text-heading"><span class="mi-sheet-mark">${ok ? ICON.check : ICON.close}</span>${ok ? "Correct!" : "Not quite."}<span class="sr-only"> You heard <span lang="ig">${esc(ex.ask.ig)}</span>, ${esc(earLetter(ex.ask, ex.at))}.</span></p>
       ${tip ? `<p class="ears-tip text-caption">${tip}</p>` : ""}<button type="button" class="mi-btn mi-btn--block text-button${ok ? "" : " mi-btn--danger"}" id="cont">Continue</button>`;
+    announceSheet(foot);
     const cont = document.getElementById("cont");
     cont.onclick = () => { R.i++; renderStep(); };
     cont.focus({ preventScroll: true });
