@@ -219,8 +219,10 @@
       && each(d.family, (a) => o(a) && ["yes", "diff", "unsure"].includes(a.v) && (a.alt === undefined || (typeof a.alt === "string" && a.alt.length <= 200)) && (a.date === undefined || /^\d{4}-\d\d-\d\d$/.test(a.date)))
       && Object.keys(d.family || {}).every((k) => k.length <= 200) && each(d.familyAt, (k) => typeof k === "string" && k.length <= 200)
       && each(d.marks, (x) => typeof x === "string" && /^(\d{4}-\d\d-\d\d)?$/.test(x)) // milestones: id -> the day it was reached, "" when it was reached before days were kept
-      && (d.rush === undefined || (o(d.rush) && ["best", "calm", "xp", "combo"].every((k) => d.rush[k] === undefined || (n(d.rush[k]) && d.rush[k] >= 0)) && (d.rush.day === undefined || typeof d.rush.day === "string"))); // Word rush: best scores with and without the timer, the longest combo, and the XP it gave on one day
+      && (d.rush === undefined || (o(d.rush) && ["best", "calm", "xp", "combo"].every((k) => d.rush[k] === undefined || (n(d.rush[k]) && d.rush[k] >= 0)) && (d.rush.day === undefined || typeof d.rush.day === "string"))) // Word rush: best scores with and without the timer, the longest combo, and the XP it gave on one day
+      && (d.ears === undefined || (o(d.ears) && (d.ears.xp === undefined || (n(d.ears.xp) && d.ears.xp >= 0)) && (d.ears.day === undefined || typeof d.ears.day === "string") && each(d.ears.weak, (v) => Number.isInteger(v) && v >= 0 && v <= EARS.weakMax))); // Sharp ears: how often each contrast is confused, and the XP it gave on one day
   }
+  const EARS = { rounds: 10, need: 3, weakMax: 5, xpRound: 5, xpDay: 10 }; // Sharp ears; up here because okState runs at once
   function parseState(raw) {
     if (!raw) return null;
     try { const d = JSON.parse(raw); return okState(d) ? d : null; } catch (e) { return null; }
@@ -1252,7 +1254,8 @@
     R.queue.forEach((q, k) => { if (q.type === "card" || isCard(q) || q.noCount) return; all++; if (k <= R.i) pos++; });
     return Math.max(1, pos) + "/" + all;
   }
-  const letterHintHtml = (it) => `<span class="text-gloss">${esc(String(it.en).replace(/^[a-z]+ '[^']*' — /, ""))}</span>`;
+  const letterHint = (it) => String(it.en).replace(/^[a-z]+ '[^']*' — /, "");
+  const letterHintHtml = (it) => `<span class="text-gloss">${esc(letterHint(it))}</span>`;
   function showLetterHint(ex) {
     ex.noAudio = true;
     const p = app.querySelector(".mi-prompt"), w = app.querySelector(".mi-prompt-word");
@@ -1265,6 +1268,7 @@
   function renderStep() {
     if (R.mode === "listen") return openListen();
     if (R.mode === "rush") return openRush();
+    if (R.mode === "ears") return openEars();
     R.stopMic?.();
     R.stopMic = null;
     let ex = R.queue[R.i];
@@ -2903,6 +2907,140 @@
     app.focus({ preventScroll: true }); // not on a button: a key pressed as time runs out must not start a new round
   }
 
+  /* ───────────── Sharp ears: which of two near twins was that? ─────────────
+     It trains sounds, not meanings, so the words need not have been learned ("show, then ask" does not apply)
+     and nothing here touches S.words: no strength, no review dates. */
+  // In order of importance. A contrast appears once the course has EARS.need recorded pairs for it.
+  const EAR_SETS = [["dots", ["i", "ị"], ["o", "ọ"], ["u", "ụ"]], ["gb", ["b", "gb"]], ["kp", ["p", "kp"]], ["ny", ["n", "ny"]], ["ng", ["n", "ṅ"]],
+    ["o-u-dotted", ["ọ", "ụ"]], ["a-o-dotted", ["a", "ọ"]], ["o-u", ["o", "u"]], ["e-i", ["e", "i"]]].map(([id, ...sets]) => ({ id, sets, name: sets.map((x) => x.join(" / ")).join(", ") }));
+  const earToks = (ig) => nfc(ig).match(/(?:ch|g[bhw]|k[pw]|n[wy]|sh|\p{L})\p{M}*/giu) || []; // a double letter is one letter
+  const isLetter = (it) => it._ctx.les.type === "letters"; // not notLetters: words of reading lessons have recordings too
+  let earCache = null;
+  // [{ id, name, pairs: [{ id, a, b, at }] }]: confirmed single words (and the vowels alone) that differ only in that contrast. at: the places that differ.
+  function earContrasts() {
+    if (earCache) return earCache;
+    const words = ALL_ITEMS().filter((it) => !it.unsure && !/[^\p{L}\p{M}]/u.test(it.ig) && (!isLetter(it) || /^vowel /.test(it.en)) && audioFor(it) && audioFor(it) === audioExact[nfc(it.ig)]) // not the clip of an alternative answer
+      .map((it) => ({ it, t: earToks(it.ig).map(strictKey) }));
+    const all = EAR_SETS.map((c) => ({ ...c, pairs: [] }));
+    words.forEach((x, i) => words.slice(i + 1).forEach((y) => {
+      if (x.t.length !== y.t.length || audioFor(x.it).file === audioFor(y.it).file) return;
+      const at = x.t.flatMap((l, k) => l === y.t[k] ? [] : [k]);
+      if (!at.length) return; // tone twins
+      const c = all.find(({ sets }) => at.every((k) => sets.some((s) => s.includes(x.t[k]) && s.includes(y.t[k]))));
+      if (!c) return;
+      const swap = c.sets.some((s) => s[1] === x.t[at[0]]); // the plain letter goes first
+      c.pairs.push({ id: c.id, a: swap ? y.it : x.it, b: swap ? x.it : y.it, at });
+    }));
+    return earCache = all.filter((c) => c.pairs.length >= EARS.need);
+  }
+  // Every contrast gets a turn; one that is often confused gets up to six times the weight.
+  function planEars() {
+    const cs = earContrasts().map((c) => ({ w: 1 + (S.ears?.weak?.[c.id] || 0), used: 0, left: shuffle(c.pairs) })), out = [];
+    while (out.length < EARS.rounds) {
+      const c = cs.filter((x) => x.left.length).sort((p, q) => q.w / (q.used + 1) - p.w / (p.used + 1))[0];
+      if (!c) break;
+      c.used++; out.push(c.left.pop());
+    }
+    return shuffle(out).map((p) => ({ type: "ears", ...p, ask: pick([p.a, p.b], 1)[0] }));
+  }
+  const earWord = (it, at) => `<span class="ears-ig mi-ig" lang="ig">${earToks(it.ig).map((l, k) => at.includes(k) ? `<b>${esc(l)}</b>` : esc(l)).join("")}</span>`;
+  const earLetter = (it, at) => { const l = strictKey(earToks(it.ig)[at[0]]), p = plain(l); return "letter " + (p === l ? l : p + " with a dot"); }; // for screen readers, which may read both spellings alike
+  const earMeaning = (it) => isLetter(it) ? letterHint(it) : it.en;
+  // What the Letters tab says about the two sounds. No tip when it says nothing, or when the round already shows it.
+  function earTip({ a, b, at }) {
+    const ls = [a, b].map((it) => itemIndex[strictKey(earToks(it.ig)[at[0]])]?.item);
+    return isLetter(a) || ls.some((l) => !l || l.unsure) ? "" : ls.map((l) => `<b lang="ig">${esc(l.ig)}</b>: ${esc(letterHint(l))}.`).join(" ");
+  }
+  function startEars() { startRun({ mode: "ears", queue: planEars(), state: {}, heard: [] }); }
+  function openEars() {
+    const ex = R.queue[R.i], pct = progressPct();
+    if (!ex) return finishEars();
+    R.state = { answered: false };
+    stopAudio();
+    app.innerHTML = `<div class="mi-runner">
+      <div class="mi-runner-top"><button class="mi-close" id="quit" aria-label="Quit Sharp ears">${ICON.close}</button><div class="mi-pbar" role="progressbar" aria-label="Progress" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct}%"></i></div><span class="mi-count text-caption">${countText()}</span></div>
+      <div class="mi-runner-body"><h1 class="mi-prompt text-title">Which one do you hear?</h1>
+        <div class="mi-prompt-word"><button type="button" class="mi-speaker mi-speaker--big" id="ear-play" aria-label="Play the sound">${ICON.speaker}</button></div>
+        <p class="ears-say text-body" id="ear-say" role="status"></p>
+        <div class="ears-opts" id="ear-opts">${[ex.a, ex.b].map((it, k) => `<button type="button" class="mi-choice" id="ear-${k + 1}" aria-label="${k + 1}: ${esc(it.ig)}, ${esc(earLetter(it, ex.at))}" disabled><span class="mi-choice-key text-caption" aria-hidden="true">${k + 1}</span>${earWord(it, ex.at)}</button>`).join("")}</div></div>
+      <div class="mi-sheet" id="foot"><button type="button" class="mi-btn mi-btn--secondary mi-btn--block text-button" id="ear-skip" hidden>Skip this sound</button><button type="button" class="mi-btn mi-btn--secondary mi-btn--block text-button mi-mt-2" id="ear-stop">Can't listen now</button></div></div>`;
+    const q = (id) => document.getElementById(id);
+    q("quit").onclick = () => backTo();
+    q("ear-play").onclick = () => playEars();
+    q("ear-1").onclick = () => answerEars(0);
+    q("ear-2").onclick = () => answerEars(1);
+    q("ear-skip").onclick = () => { R.i++; renderStep(); };
+    q("ear-stop").onclick = finishEars; // without sound there is nothing to ask: keep what was answered
+    q("ear-play").focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+    if (S.autoAudio) setTimeout(() => { if (R && R.queue[R.i] === ex && !R.state.heard) playEars(true); }, durBase());
+    else q("ear-say").textContent = "Tap the speaker to listen.";
+  }
+  // Choices open once the clip has started, so nobody has to guess.
+  function playEars(auto) {
+    const ex = R.queue[R.i], q = (id) => document.getElementById(id);
+    const ready = (on) => { R.state.heard = on; q("ear-1").disabled = q("ear-2").disabled = !on; };
+    ready(true); q("ear-say").textContent = "";
+    playClip(audioFor(ex.ask).file, q("ear-play"), auto, { paused: stopAudio, failed() {
+      if (!R || R.queue[R.i] !== ex || R.state.answered) return;
+      ready(false);
+      q("ear-say").textContent = auto ? "Tap the speaker to listen." : "This sound did not play. Try again or skip it.";
+      if (!auto) q("ear-skip").hidden = false;
+    } });
+  }
+  function answerEars(k) {
+    if (R?.mode !== "ears" || !R.state.heard || R.state.answered) return;
+    const ex = R.queue[R.i], its = [ex.a, ex.b], ok = its[k] === ex.ask, tip = earTip(ex), foot = document.getElementById("foot");
+    R.state.answered = true; R.answered++;
+    if (ok) R.correct++;
+    R.heard.push({ ex, ok });
+    document.getElementById("ear-say").textContent = "Play both and compare.";
+    document.getElementById("ear-opts").innerHTML = its.map((it, j) => `<div class="mi-choice${it === ex.ask ? " is-correct" : j === k ? " is-wrong" : ""}">${earWord(it, ex.at)}<span class="text-caption">${esc(earMeaning(it))}</span>${speakerBtn(it, false)}<span class="ears-mark text-label">${it === ex.ask ? ICON.check + "You heard this" : j === k ? ICON.close + "Your answer" : ""}</span></div>`).join("");
+    foot.className = "mi-sheet " + (ok ? "mi-sheet--correct" : "mi-sheet--wrong");
+    foot.setAttribute("role", "status");
+    foot.innerHTML = `<p class="mi-sheet-head text-heading"><span class="mi-sheet-mark">${ok ? ICON.check : ICON.close}</span>${ok ? "Correct!" : "Not quite."}<span class="sr-only"> You heard <span lang="ig">${esc(ex.ask.ig)}</span>, ${esc(earLetter(ex.ask, ex.at))}.</span></p>
+      ${tip ? `<p class="ears-tip text-caption">${tip}</p>` : ""}<button type="button" class="mi-btn mi-btn--block text-button${ok ? "" : " mi-btn--danger"}" id="cont">Continue</button>`;
+    const cont = document.getElementById("cont");
+    cont.onclick = () => { R.i++; renderStep(); };
+    cont.focus({ preventScroll: true });
+  }
+  function earsKey(e) {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.repeat && e.key === "Enter") return e.preventDefault(); // a held key must not answer and move on
+    if (e.repeat || !/^[12]$/.test(e.key)) return;
+    e.preventDefault();
+    if (R.state.answered) app.querySelectorAll("#ear-opts [data-audio]")[e.key - 1]?.click(); // 1 and 2 now compare the two
+    else answerEars(e.key - 1);
+  }
+  function finishEars() {
+    const r = R, missed = r.heard.filter((h) => !h.ok).map((h) => h.ex);
+    let xp = 0;
+    stopAudio();
+    R = null;
+    if (!r.answered) return go("letters");
+    save(() => {
+      const weak = { ...S.ears?.weak }, used = S.ears?.day === today() ? S.ears.xp || 0 : 0;
+      r.heard.forEach(({ ex, ok }) => { weak[ex.id] = Math.max(0, Math.min(EARS.weakMax, (weak[ex.id] || 0) + (ok ? -1 : 2))); });
+      xp = Math.min(Math.ceil(r.correct / 2), EARS.xpRound, Math.max(0, EARS.xpDay - used));
+      S.ears = { weak, day: today(), xp: used + xp };
+      if (xp) addXp(xp);
+      if (r.correct) markActive();
+    }, { rollback: true });
+    refreshStats();
+    const names = EAR_SETS.filter((c) => missed.some((m) => m.id === c.id)).map((c) => c.name);
+    document.body.classList.remove("in-lesson");
+    document.body.classList.add("results");
+    app.innerHTML = `<div class="mi-results"><div class="win"><small>Sharp ears</small><h1>Round done</h1><p class="rush-total">${r.correct}/${r.answered}<span class="sr-only"> right</span></p></div>
+      <div class="wrap"><p class="text-gloss mi-muted">${xp ? `+${xp} XP` : r.correct ? "You have today's XP from Sharp ears. Play on for practice." : "Get one right to earn XP."}</p>
+      ${names.length ? `<p class="text-body">Tricky for you: <span lang="ig">${esc(names.join("; "))}</span>. You will hear these more often.</p>` : ""}
+      <button class="gold" id="ears-again">Play again${icon("replay")}</button><button class="wide" id="done">Done</button>
+      ${missed.length ? `<div class="mi-card mi-card--rows"><h2 class="text-heading">Pairs you missed</h2>${missed.map((m) => wordRow(m.a, earMeaning(m.a)) + wordRow(m.b, earMeaning(m.b))).join("")}</div>` : ""}</div></div>`;
+    window.scrollTo(0, 0);
+    document.getElementById("ears-again").onclick = startEars;
+    document.getElementById("done").onclick = () => go("letters");
+    app.focus({ preventScroll: true });
+  }
+
   // How well an item matches what was typed: 0 exact, 1 starts with, 2 contains, -1 not at all. Dots and tones are optional.
   function wordRank(query) {
     const k = looseKey(query), e = query.trim().normalize("NFC").toLowerCase();
@@ -3356,7 +3494,9 @@
       return `<div class="mi-letter mi-letter--quiet">${body}<a class="mi-link text-caption" href="${listenUrl(it.ig)}" target="_blank" rel="noopener" aria-label="Hear ${esc(it.ig)} on Nkọwa okwu (opens a new tab)">Nkọwa okwu</a></div>`;
     };
     let html = `<h1 class="text-title">Letters</h1>
-      <p class="text-gloss">Igbo has 36 letters: 8 vowels and 28 consonants, 9 of them double letters. Tap a letter to hear it.</p>`;
+      <p class="text-gloss">Igbo has 36 letters: 8 vowels and 28 consonants, 9 of them double letters. Tap a letter to hear it.</p>
+      ${earContrasts().length ? `<div class="mi-card"><h2 class="text-heading">Sharp ears</h2><p class="text-caption mi-muted">Some Igbo sounds are hard to tell apart. Hear a word, then pick which of two spellings it was. ${EARS.rounds} rounds.</p>
+      <button type="button" class="mi-btn mi-btn--block text-button" id="ears">Start</button></div>` : ""}`;
     groups.forEach((g, gi) => {
       const ls = g.ids.map(les).filter(Boolean);
       if (!ls.length) return;
@@ -3365,6 +3505,7 @@
         <div class="mi-letters-practise">${ls.map((l) => `<button type="button" class="mi-btn mi-btn--secondary text-button" data-practise="${l.id}">Practise${ls.length > 1 ? " " + esc(l.title.replace(/^The /, "")) : ""}</button>`).join("")}</div></section>`;
     });
     app.innerHTML = html;
+    const ears = document.getElementById("ears"); if (ears) ears.onclick = startEars;
     app.querySelectorAll("[data-practise]").forEach((b) => b.onclick = () => { stopAudio(); const x = findLesson(b.dataset.practise); if (x) startRun({ mode: "lesson", lessonId: x.les.id, queue: buildLesson(x.sec, x.les, { quiz: true }) }); });
   }
 
@@ -3555,6 +3696,7 @@
     if (!R) return;
     if (e.key === "Escape") { if (!e.repeat && !document.getElementById("meaning")) backTo(); return; } // an open meaning closes first, by itself
     if (R.mode === "rush") return rushKey(e);
+    if (R.mode === "ears") return earsKey(e);
     const tag = (e.target.tagName || "").toLowerCase();
     if (tag === "textarea" || tag === "input") return;
     if (/^[1-4]$/.test(e.key)) { const b = app.querySelectorAll(".mi-choices .mi-choice")[+e.key - 1]; if (b && !R.queue[R.i].type.startsWith("match")) { b.click(); b.focus(); clicked = b; } } // so Enter checks it, even after a word was looked up
@@ -3576,7 +3718,7 @@
     if (!document.hidden && syncFromStorage()) onExternalSync();
   });
   window.addEventListener("pagehide", interruptListen);
-  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { tapHtml, meaningHtml, learnedItems, listenPool, planListen, startListen, listenAct, leaveRun, playClip, stopAudio, units, nextSkill, okState, typedGrade, grade, save, liveStreak, markActive, finishRun, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, buildReview, buildLesson, altType, submit, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx, dlgTf, plain, enOverlap, numVal, picOpts, picClash, PIC_CLASH, wordRank, examplesFor, learnedWords, dueWords, roundPool, buildRound, startRound, renderRoute, buildTest, startTest, PHRASEBOOK, phraseItems, famList, famText, famFile, partQueue, partRoles, partClash, itemForIg, startRush, beginRush, rushPool, rushQuestion, rushScore, answerRush, okListenType, startRun, renderStep, metWords, tomorrowLine, sayPhrase, recallHint, MARKS, LEVELS, knownWords, newMarks });
+  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { tapHtml, meaningHtml, learnedItems, listenPool, planListen, startListen, listenAct, leaveRun, playClip, stopAudio, units, nextSkill, okState, typedGrade, grade, save, liveStreak, markActive, finishRun, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, buildReview, buildLesson, altType, submit, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx, dlgTf, plain, enOverlap, numVal, picOpts, picClash, PIC_CLASH, wordRank, examplesFor, learnedWords, dueWords, roundPool, buildRound, startRound, renderRoute, buildTest, startTest, PHRASEBOOK, phraseItems, famList, famText, famFile, partQueue, partRoles, partClash, itemForIg, startRush, beginRush, rushPool, rushQuestion, rushScore, answerRush, okListenType, startRun, renderStep, metWords, tomorrowLine, sayPhrase, recallHint, MARKS, LEVELS, knownWords, newMarks, earContrasts, planEars, startEars, openEars, answerEars, finishEars });
   stampMarks();
   renderRoute();
 })();

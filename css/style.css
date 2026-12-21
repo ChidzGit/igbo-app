@@ -1205,3 +1205,17 @@ button.score:hover { background: var(--surface-sunken); }
 .days .now { outline: 2px solid var(--ink); outline-offset: 1px; }
 .journey .days-key { display: flex; justify-content: space-between; margin: 8px 0 0; font-size: 13px; }
 .mark-new { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 0 0 18px; font-size: 16px; }
+/* ---------- Sharp ears ---------- */
+.ears-say { min-height: 1.5em; margin: 0 0 var(--space-3); text-align: center; color: var(--ink-muted); }
+.ears-opts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.ears-opts .mi-choice { min-height: 120px; padding: var(--space-3) var(--space-2); flex-direction: column; justify-content: center; text-align: center; touch-action: manipulation; }
+.ears-opts button.mi-choice:disabled { opacity: .6; }
+.ears-opts div.mi-choice { cursor: default; justify-content: flex-start; }
+.ears-opts div.mi-choice:active { transform: none; }
+.ears-opts .mi-speaker { margin-top: auto; }
+.ears-ig { font-size: 28px; line-height: 1.5; }
+/* The letter that differs: a box, not only a colour, and no underline, which would hide the dot. */
+.ears-ig b { font-weight: 800; padding: 0 3px; border: 2px solid currentColor; border-radius: 5px; }
+.ears-mark { display: flex; align-items: center; gap: 4px; min-height: 24px; }
+.ears-mark .mi-icon { width: 18px; height: 18px; flex: none; stroke-width: 3; }
+.ears-tip { margin: 0 0 var(--space-4); color: var(--ink); }
