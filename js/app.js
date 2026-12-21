@@ -420,9 +420,11 @@
   const typedGrade = (it, v, heard) => { const a = heard ? [it.ig, ...(it.alt || [])] : answersFor(it); return a.some((x) => strictKey(x) === strictKey(v)) ? "strict" : a.some((x) => looseKey(x) === looseKey(v)) ? "loose" : null; };
   // Split on a separator outside parentheses.
   function splitTop(s, sep) { const out = []; let d = 0, cur = ""; for (const ch of String(s)) { if (ch === "(") d++; else if (ch === ")") d = Math.max(0, d - 1); if (ch === sep && !d) { out.push(cur); cur = ""; } else cur += ch; } out.push(cur); return out.map((x) => x.trim()); }
+  // "he / she" is one subject, not two meanings of the whole sentence.
+  const PRONOUNS = /\b(he|she|him|her|his) \/ (she|he|her|him|hers)\b/gi;
   // English prompt for en->ig exercises: first meaning big, the rest small as a hint.
   function enPromptHtml(en) {
-    const parts = splitTop(en, "/");
+    const parts = splitTop(String(en).replace(PRONOUNS, "$1/$2"), "/");
     if (parts.length < 2 || parts.some((x) => !/\p{L}/u.test(x))) return `<span class="text-word">${esc(en)}</span>`;
     return `<span class="text-word">${esc(parts[0])}</span><span class="mi-prompt-alt text-caption mi-muted">also: ${esc(parts.slice(1).join(" / "))}</span>`;
   }
@@ -794,7 +796,7 @@
   // Typed by ear: one or two words, right at least once before this run.
   const okListenType = (it) => notLetters(it) && hasAudio(it) && wordCount(it.ig) <= 2 && typeOpts(it).type && (R?.right ? R.right.has(it._key) : S.words[it._key]?.s >= 1);
   // English tiles for an Igbo sentence: first meaning, lower-case, no punctuation, 2-6 words.
-  const enRaw = (it) => String(it.en).replace(/\([^)]*\)/g, " ").split(/[\/;]/)[0].replace(/\s+/g, " ").trim();
+  const enRaw = (it) => String(it.en).replace(PRONOUNS, "$1").replace(/\([^)]*\)/g, " ").split(/[\/;]/)[0].replace(/\s+/g, " ").trim();
   const enToks = (it) => enRaw(it).split(" ").map((t) => t.toLowerCase().replace(/[.,!?;:…"“”]+$/u, "").replace(/^["“”]+/u, "")).filter(Boolean);
   const EN_WORD = /^[a-z][a-z'’-]*$/;
   const okBankEn = (it) => { const t = enToks(it); return notLetters(it) && !it.ig.includes("…") && t.length >= 2 && t.length <= 6 && t.every((w) => EN_WORD.test(w)); };
