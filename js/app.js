@@ -1403,7 +1403,8 @@
     return 1 - d[a.length][b.length] / Math.max(a.length, b.length);
   }
   // family: { done(blob), failed() } from the family check. Then it only records: no run, no grading, no speech recognition.
-  function bindSpeak(ex, family) {
+  // practice: record and compare only, nothing is scored (a story line you play).
+  function bindSpeak(ex, family, practice) {
     const mic = document.getElementById("mic"), status = document.getElementById("mic-status"), out = document.getElementById("speak-result");
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     let rec = null, recog = null, chunks = [], heard = [], recording = false, starting = false, disposed = false;
@@ -1418,7 +1419,7 @@
       releaseMic();
       if (recog) { try { recog.abort(); } catch (e) {} recog = null; }
     };
-    if (!family) document.getElementById("skip-speak").onclick = () => {
+    if (!family && !practice) document.getElementById("skip-speak").onclick = () => {
       if (R.round === "speak" && !R.answered) return backTo(); // nothing done yet, so no results
       // Like Duolingo: skip speaking for the rest of this session.
       R.queue = R.queue.filter((q, k) => k <= R.i || q.type !== "speak");
@@ -1426,6 +1427,7 @@
     };
     const selfGrade = (note, prefix) => {
       if (family) return family.failed();
+      if (practice) { out.innerHTML = `${note ? `<p class="text-caption mi-center">${note}</p>` : ""}${prefix || ""}`; status.textContent = "Tap the mic to try again, or continue."; return; }
       out.innerHTML = `${note ? `<p class="text-caption mi-center">${note}</p>` : ""}${prefix || ""}
         <p class="text-gloss mi-center">Compare with the native speaker. How did you do?</p>
         <div class="mi-btnrow"><button class="mi-btn mi-btn--secondary text-button" id="sg-no">Needs practice</button><button class="mi-btn text-button" id="sg-yes">I said it well</button></div>`;
@@ -1444,13 +1446,14 @@
       // Original / You: two SpeakerButtons instead of a native <audio controls> bar.
       const own = chunks.length ? URL.createObjectURL(new Blob(chunks, { type: mime })) : "";
       const playback = own ? `<div class="mi-playback">
-          <div class="mi-playback-item">${speakerBtn(ex.item, false)}<span class="text-caption mi-muted">Original</span></div>
+          ${practice && !audioFor(ex.item) ? "" : `<div class="mi-playback-item">${speakerBtn(ex.item, false)}<span class="text-caption mi-muted">Original</span></div>`}
           <div class="mi-playback-item"><button type="button" class="mi-speaker" data-audio="${esc(own)}" aria-label="Play your recording">${ICON.speaker}</button><span class="text-caption mi-muted">You</span></div>
         </div>` : "";
       if (!autoFailed && heard.length) {
         const best = heard.map((h) => ({ h, s: similarity(h, ex.item.ig) })).sort((a, b) => b.s - a.s)[0];
         status.textContent = "";
         out.innerHTML = `${playback}<p class="text-gloss mi-center">We heard: <span class="mi-ig mi-ig-em">${esc(best.h)}</span> (${Math.round(best.s * 100)}% match)</p>`;
+        if (practice) { status.textContent = "Tap the mic to try again, or continue."; return; }
         if (best.s >= 0.75) return submit(true, ex.item.ig);
         out.innerHTML += `<div class="mi-btnrow"><button class="mi-btn mi-btn--secondary text-button" id="again">Try again</button><button class="mi-btn mi-btn--secondary text-button" id="self">Grade myself</button></div>`;
         document.getElementById("again").onclick = () => { out.innerHTML = ""; heard = []; chunks = []; status.textContent = "Tap the mic and try again."; };
@@ -1494,7 +1497,7 @@
           try { recog && recog.abort(); } catch (e) {}
           recog = null;
           myRec.onstop = null; myRec.onerror = null;
-          finish("Recording didn't work. Tap the mic to try again, or grade yourself:");
+          finish("Recording didn't work." + (practice ? "" : " Tap the mic to try again, or grade yourself:"));
         };
         myRec.start();
       } catch (e) {
@@ -1804,6 +1807,34 @@
       return { q: { type: "tf", prompt: `True or false: ${role(w)} says “${l.en}”`, answer: ok ? "True" : "False", options: ["True", "False"] }, a, item: l.item };
     });
   }
+  /* "Play a part": you are one of the speakers and pick your own lines from an English cue. */
+  // Lines that do the same job in a talk, so one is never offered as wrong for another.
+  const SAME_JOB = [/^(hello|hi|welcome|good (morning|afternoon|evening|day))\b/, /^(goodbye|bye|see you|good night)\b/, /^(yes|ok|okay|fine|it is (fine|good|okay|true)|i agree|no problem)\b/];
+  const enClauses = memo((en) => enParts(en.replace(/['’]m\b/g, " am").replace(/\b(it|that|what)['’]s\b/gi, "$1 is").replace(/\blet['’]s\b/gi, "let us").replace(/[,.!?]+/g, " ; ")));
+  function partClash(a, b) {
+    const x = enClauses(a.en), y = enClauses(b.en);
+    return plain(a.ig) === plain(b.ig) || enOverlap(a, b) || x.some((c) => y.includes(c)) || SAME_JOB.some((re) => x.some((c) => re.test(c)) && y.some((c) => re.test(c)));
+  }
+  // The question for line i: its own text and two other lines of this story that clearly do not fit.
+  function partQ(lines, i) {
+    const l = lines[i], right = [l, l.item, ...(l.item.alt || []).map((ig) => ({ ig, en: l.en }))], wrong = [];
+    shuffle(lines).forEach((c) => { if (wrong.length < 2 && !right.some((x) => partClash(x, c)) && !wrong.some((w) => plain(w.ig) === plain(c.ig))) wrong.push(c); });
+    return { type: "next-line", prompt: "Say: " + l.en, answer: l.ig, options: shuffle([l, ...wrong]).map((o) => o.ig) };
+  }
+  function partQueue(d, lines, me, opts) {
+    const base = { d, opts, lines, me };
+    return lines.flatMap((l, i) => {
+      if (l.who === me) opts.seen.add(i); // "Listen first" never hides a line you just picked
+      const line = Object.assign({ type: "dlg-line", idx: i, item: l.item, noCount: true }, base);
+      // A line with no matching word item cannot be graded, so it is only shown.
+      return l.who === me && l.item ? [Object.assign({ type: "dlg-part", idx: i, item: l.item, q: partQ(lines, i) }, base), line] : [line];
+    }).concat(Object.assign({ type: "dlg-end", noCount: true }, base, { opts: null })); // no opts: nothing stays hidden at the end
+  }
+  // Who you can be: only in a finished story with two speakers or more.
+  function partRoles(d, lines) {
+    const who = [...new Set(lines.map((l) => l.who))];
+    return S.nodes[d.id] && who.length > 1 ? who.filter((w) => lines.some((l) => l.who === w && l.item)) : [];
+  }
   function startDialogue(n) {
     const d = n.d, unitId = n.sec.id, lines = d.lines.map((l) => Object.assign({}, l, { item: itemForIg(l.ig, unitId) }));
     const qs = (d.questions || []).map((q) => {
@@ -1813,14 +1844,14 @@
     }).filter((x) => x.item && x.q.options && x.q.options.includes(x.q.answer)).concat(dlgTf(d, lines));
     // "Listen first": offered when most lines have audio; opts is shared by every step of this story.
     const opts = { listen: false, seen: new Set(), can: lines.filter((l) => l.item && audioFor(l.item)).length >= 0.6 * lines.length };
-    const queue = [{ type: "dlg-title", d, opts, noCount: true }];
+    const queue = [{ type: "dlg-title", d, opts, lines, noCount: true }];
     lines.forEach((l, i) => { queue.push({ type: "dlg-line", d, opts, lines, idx: i, item: l.item, noCount: true }); qs.forEach((x) => { if (x.a === i) queue.push({ type: "dlg-q", d, opts, lines, upto: i, q: x.q, item: x.item }); }); });
     startRun({ mode: "dialogue", node: { kind: "dialogue", id: d.id, unitId }, pip: "Story · " + d.title, queue });
   }
   function dlgTranscript(ex, upto, reveal) {
     const d = ex.d, from = reveal ? 0 : Math.max(0, upto - 2);
     return `<div class="mi-dlg" role="list">${ex.lines.slice(from, upto + 1).map((l, k) => {
-      const now = reveal && from + k === upto, role = (d.roles && d.roles[l.who]) || l.who, a = l.item && audioFor(l.item) ? speakerBtn(l.item, false) : "";
+      const now = reveal && from + k === upto, role = ((d.roles && d.roles[l.who]) || l.who) + (ex.me === l.who ? " (you)" : ""), a = l.item && audioFor(l.item) ? speakerBtn(l.item, false) : "";
       const hide = reveal && ex.opts && ex.opts.listen && a && !ex.opts.seen.has(from + k); // listen first: text stays hidden until tapped
       const inner = `<span class="mi-dlg-who text-caption">${esc(role)}</span><span class="mi-ig text-option"${hide ? " hidden" : ""}>${tapHtml({ ig: l.ig })}${l.item && l.item.unsure ? " " + flagHtml(false) : ""}</span><span class="mi-dlg-en text-caption" hidden>${esc(l.en)}</span>${reveal ? `<button type="button" class="mi-dlg-more text-caption" data-i="${from + k}" aria-expanded="false">${hide ? "Listen, then tap to read" : "Show English"}</button>` : ""}`;
       return `<div class="mi-dlg-row mi-dlg-row--${l.who === "B" ? "b" : "a"}${now ? " is-now" : ""}" role="listitem"><div class="mi-dlg-bub">${inner}</div>${a}</div>`;
@@ -1843,14 +1874,48 @@
         ${d.setting ? `<p class="text-gloss mi-muted">${esc(d.setting)}</p>` : ""}${roles ? `<ul class="mi-dlg-roles text-caption">${roles}</ul>` : ""}
         <p class="text-caption mi-muted mi-mt-3">Tap a line to see the English, or an underlined word for its meaning. No lives are lost in a story.</p>
         ${ex.opts && ex.opts.can ? `<label class="mi-toggle text-body mi-mt-3">Listen first (text hidden until you tap)<input type="checkbox" role="switch" id="dlg-listen" ${ex.opts.listen ? "checked" : ""}></label>` : ""}
-        ${d.flag ? `<div class="mi-inset text-gloss mi-dlg-flag" role="note">${flagHtml(false)} Some lines are still being checked with a native speaker.</div>` : ""}</div>`, foot: dnextBtn("Start") };
+        ${d.flag ? `<div class="mi-inset text-gloss mi-dlg-flag" role="note">${flagHtml(false)} Some lines are still being checked with a native speaker.</div>` : ""}</div>${partMarkup(ex)}`, foot: dnextBtn(partRoles(d, ex.lines).length ? "Read the story" : "Start") };
     },
-    bind(ex) { bindDnext(); const t = document.getElementById("dlg-listen"); if (t) t.onchange = () => { ex.opts.listen = t.checked; }; }
+    bind(ex) {
+      bindDnext(); const t = document.getElementById("dlg-listen"); if (t) t.onchange = () => { ex.opts.listen = t.checked; };
+      app.querySelectorAll("[data-part]").forEach((b) => b.onclick = () => {
+        ex.opts.harder = document.getElementById("dlg-harder").checked;
+        R.queue = [ex, ...partQueue(ex.d, ex.lines, b.dataset.part, ex.opts)]; R.i++; renderStep();
+      });
+    }
   };
+  function partMarkup(ex) {
+    const roles = partRoles(ex.d, ex.lines);
+    return roles.length ? `<div class="mi-card mi-mt-3"><h2 class="text-heading">Play a part</h2><p class="text-gloss mi-muted">Choose who to be, then say your lines in Igbo.</p>
+      <div class="mi-btnrow mi-mt-3">${roles.map((w) => `<button type="button" class="mi-btn mi-btn--secondary text-button" data-part="${esc(w)}">Be ${esc((ex.d.roles && ex.d.roles[w]) || w)}</button>`).join("")}</div>
+      <label class="mi-toggle text-body mi-mt-3">Harder (choices hidden until you tap)<input type="checkbox" role="switch" id="dlg-harder"></label></div>` : "";
+  }
+  EXT["dlg-part"] = {
+    render(ex, c) {
+      R.state.correct = R.state.solution = ex.q.answer;
+      const before = ex.idx ? dlgTranscript(ex, ex.idx - 1, false) : "";
+      return { body: `${before}${c.head("Your turn")}<div class="mi-prompt-word"><span class="text-heading">${esc(ex.q.prompt)}</span>${ex.item.unsure ? flagHtml(true) : ""}</div>${ex.opts.harder ? `<p class="text-gloss mi-muted mi-center">Try to say it first.</p><button type="button" class="mi-btn mi-btn--secondary mi-btn--block text-button mi-mt-3" id="part-show">Show the choices</button>` : mcMarkup(ex.q.options, true)}`, foot: checkBtn(c.btn) };
+    },
+    bind(ex) {
+      const show = document.getElementById("part-show");
+      if (show) show.onclick = () => { show.outerHTML = mcMarkup(ex.q.options, true); bindMc(); app.querySelector(".mi-choice").focus(); };
+      else bindMc();
+    }
+  };
+  EXT["dlg-end"] = {
+    render(ex, c) { return { body: `${c.head("The whole conversation")}${dlgTranscript(ex, ex.lines.length, true)}`, foot: dnextBtn("Finish") }; },
+    bind(ex) { bindDlgReveal(ex); app.querySelectorAll(".mi-dlg-more").forEach((b) => b.click()); bindDnext(); }
+  };
+  const canSay = () => S.speakOn && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
   EXT["dlg-line"] = {
-    render(ex) { return { body: `${dlgTranscript(ex, ex.idx, true)}<p class="text-caption mi-muted mi-center mi-mt-3">Line ${ex.idx + 1} of ${ex.lines.length}</p>`, foot: dnextBtn("Continue") }; },
+    render(ex) { return { body: `${dlgTranscript(ex, ex.idx, true)}<p class="text-caption mi-muted mi-center mi-mt-3">Line ${ex.idx + 1} of ${ex.lines.length}</p>${ex.me === ex.lines[ex.idx].who && canSay() ? `<div id="say-area"><button type="button" class="mi-btn mi-btn--secondary mi-btn--block text-button mi-mt-3" id="say">${ICON.mic}Say it</button></div>` : ""}`, foot: dnextBtn("Continue") }; },
     bind(ex) {
       bindDnext(); bindDlgReveal(ex);
+      const say = document.getElementById("say");
+      if (say) say.onclick = () => {
+        document.getElementById("say-area").innerHTML = `<div class="mi-speak-area"><button type="button" class="mi-mic" id="mic" aria-label="Record">${ICON.mic}</button><p class="text-caption mi-muted" id="mic-status" role="status">Tap the mic, say your line, tap again to stop. This is not scored.</p></div><div class="mi-speak-result" id="speak-result"></div>`;
+        bindSpeak({ item: ex.item || ex.lines[ex.idx] }, null, true); document.getElementById("mic").focus();
+      };
       const a = ex.item && audioFor(ex.item), btn = app.querySelector(".mi-dlg-row.is-now [data-audio]");
       if (a && S.autoAudio) setTimeout(() => { if (R && R.queue[R.i] === ex) playClip(a.file, btn, true); }, durBase());
     }
@@ -3113,6 +3178,6 @@
     if (!document.hidden && syncFromStorage()) onExternalSync();
   });
   window.addEventListener("pagehide", interruptListen);
-  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { tapHtml, meaningHtml, learnedItems, listenPool, planListen, startListen, listenAct, leaveRun, playClip, stopAudio, units, nextSkill, okState, typedGrade, grade, save, liveStreak, markActive, finishRun, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, buildReview, buildLesson, altType, submit, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx, dlgTf, plain, enOverlap, numVal, picOpts, picClash, PIC_CLASH, wordRank, examplesFor, learnedWords, dueWords, roundPool, buildRound, startRound, renderRoute, buildTest, startTest, PHRASEBOOK, phraseItems, famList, famText, famFile });
+  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { tapHtml, meaningHtml, learnedItems, listenPool, planListen, startListen, listenAct, leaveRun, playClip, stopAudio, units, nextSkill, okState, typedGrade, grade, save, liveStreak, markActive, finishRun, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, buildReview, buildLesson, altType, submit, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx, dlgTf, plain, enOverlap, numVal, picOpts, picClash, PIC_CLASH, wordRank, examplesFor, learnedWords, dueWords, roundPool, buildRound, startRound, renderRoute, buildTest, startTest, PHRASEBOOK, phraseItems, famList, famText, famFile, partQueue, partRoles, partClash, itemForIg });
   renderRoute();
 })();
