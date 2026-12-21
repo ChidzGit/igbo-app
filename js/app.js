@@ -3329,7 +3329,7 @@
      Recordings: IndexedDB on this device only. Nothing here changes a lesson or clears a ⚑: a person reviews the answers. */
   const FAM_V = { yes: "That's right", diff: "We say it differently", unsure: "Not sure" };
   const FAM_LISTS = { unsure: "Words being checked", audio: "Words with no recording" };
-  let fam = null, famClips = new Set(), famStore = true; // fam: { mode, list, i, stopMic } while a word is open
+  let fam = null, famClips = new Set(), famStore = true, famNote = ""; // fam: { mode, list, i, stopMic, leave } while a word is open; famNote: said once on the way back to the lists
   // Words from the learner's current, earlier and already started units first, then the rest, in course order.
   function famList(mode) {
     const next = nextSkill(), at = next ? path.indexOf(next.sec) : path.length;
@@ -3382,10 +3382,17 @@
     const ext = /mp4|aac/.test(type) ? "m4a" : /ogg/.test(type) ? "ogg" : "webm";
     return [String(n).padStart(3, "0"), slug(ig), slug(itemIndex[ig]?.item.en ?? "")].filter(Boolean).join("-") + "." + ext;
   }
+  // An open word has its own history entry (state.fam = the list), so Back returns to the lists and a reload to the word.
+  function famOpen(mode) {
+    const l = famList(mode), at = l.findIndex((it) => it.ig === S.familyAt?.[mode]);
+    famWord(mode, l, at >= 0 ? at : Math.max(0, l.findIndex((it) => !famHandled(mode, it))));
+  }
   function viewFamily() {
-    famIntro();
+    const mode = history.state?.fam, note = famNote;
+    famNote = "";
+    if (Object.hasOwn(FAM_LISTS, mode) && famList(mode).length) famOpen(mode); else famIntro(note);
     famLoad().then(() => { famStore = true; }, () => { famStore = false; })
-      .then(() => { if (!fam && document.getElementById("fam-intro")) famIntro(); });
+      .then(() => { if (!fam && document.getElementById("fam-intro")) famIntro(note); });
   }
   function famIntro(note) {
     fam = null;
@@ -3420,8 +3427,9 @@
     });
     document.getElementById("back").onclick = () => backTo("more");
     app.querySelectorAll("[data-fam]").forEach((b) => b.onclick = () => {
-      const mode = b.dataset.fam, l = famList(mode), at = l.findIndex((it) => it.ig === S.familyAt?.[mode]);
-      famWord(mode, l, at >= 0 ? at : Math.max(0, l.findIndex((it) => !famHandled(mode, it))));
+      if (!famList(b.dataset.fam).length) return;
+      history.pushState({ ...history.state, fam: b.dataset.fam }, "");
+      famOpen(b.dataset.fam);
     });
     document.getElementById("fam-share").onclick = async () => {
       const text = famText(answers, famClips);
@@ -3456,10 +3464,12 @@
     fam?.stopMic?.(); stopAudio();
     const it = list[i];
     if (!it) {
+      if (!fam) return; // already on the way back
       save(() => { if (S.familyAt) delete S.familyAt[mode]; });
       const left = list.filter((x) => !famHandled(mode, x)).length;
-      famIntro(left ? `That's the end of the list. ${left} skipped. Open it again to go back to them.` : "That's every word in this list. Daalụ!");
-      return app.focus({ preventScroll: true });
+      fam = null;
+      famNote = left ? `That's the end of the list. ${left} skipped. Open it again to go back to them.` : "That's every word in this list. Daalụ!";
+      return history.back();
     }
     const me = fam = { mode, list, i }, a = S.family?.[it.ig];
     if (S.familyAt?.[mode] !== it.ig) save(() => { S.familyAt = { ...S.familyAt, [mode]: it.ig }; });
@@ -3487,9 +3497,10 @@
     const typed = () => ta.value.trim();
     const recording = () => { const on = !!$("mic")?.classList.contains("is-recording"); if (on) toast("Tap stop to finish the recording first."); return on; };
     // Forward goes to the next word still to do. Text typed but not saved is kept, never dropped.
-    const leave = (then) => { if (recording() || (!$("fam-diff").hidden && typed() && typed() !== (a?.alt || "") && !put("diff", typed()))) return; then(); };
+    me.leave = () => !recording() && ($("fam-diff").hidden || !typed() || typed() === (a?.alt || "") || put("diff", typed()));
+    const leave = (then) => { if (me.leave()) then(); };
     const onward = () => { const n = list.findIndex((x, k) => k > i && !famHandled(mode, x)); famWord(mode, list, n < 0 ? list.length : n); };
-    $("fam-stop").onclick = () => leave(() => { me.stopMic?.(); stopAudio(); famIntro(); app.focus({ preventScroll: true }); });
+    $("fam-stop").onclick = () => backTo(); // popstate asks me.leave
     $("fam-prev").onclick = () => leave(() => famWord(mode, list, i - 1));
     $("fam-next").onclick = () => leave(onward);
     app.querySelectorAll("[data-fv]").forEach((b) => b.onclick = () => {
@@ -3740,6 +3751,10 @@
       else history.back();
       return;
     }
+    if (fam && location.hash === "#family") {
+      if (history.state?.fam) return; // back on the word after a refused Back
+      if (!fam.leave()) return history.forward();
+    }
     if (sheetTrigger && !history.state?.sheet && curView === location.hash.slice(1)) return closeSheet();
     renderRoute();
   });
@@ -3754,7 +3769,7 @@
       e.preventDefault();
       app.querySelector(`[data-turn="${e.key === "ArrowLeft" ? -1 : 1}"]`)?.click();
     }
-    if (e.key === "Escape") document.getElementById("back")?.click();
+    if (e.key === "Escape") (document.getElementById("back") || document.getElementById("fam-stop"))?.click();
   });
   let clicked = null;
   document.addEventListener("pointerdown", (e) => {
