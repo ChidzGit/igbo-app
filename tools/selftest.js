@@ -1227,6 +1227,20 @@ test("Play a part: every turn of every story has one right line and two that cle
   [["Yes", "Yes, I heard it"], ["Hello (respectful)", "Welcome"], ["I am fine", "I'm fine, thank you"], ["Goodbye", "See you later"], ["I agree", "It's fine (okay)"]].forEach(([a, b]) => assert.ok(t.dbg.partClash({ ig: "a", en: a }, { ig: "b", en: b }), a + " / " + b));
 });
 
+test("Stories shelf: lists every story, locked exactly as on the unit screen", () => {
+  const w = {}; vm.runInNewContext(read("data/dialogues.js"), { window: w });
+  const t = stage({}); t.W.DIALOGUES = w.DIALOGUES;
+  const nodes = t.dbg.units.size && [...t.dbg.units.values()].flatMap((s) => t.dbg.unitNodes(s)).filter((n) => n.kind === "dialogue");
+  const rows = () => { t.W.location.hash = "#stories"; t.dbg.renderRoute(); return new Map([...t.page.app.innerHTML.matchAll(/data-story="([^"]+)"[\s\S]*?<\/button>/g)].map((m) => [m[1], m[0]])); };
+  const check = () => { const r = rows(); assert.strictEqual(r.size, nodes.length); nodes.forEach((n) => assert.strictEqual(r.get(n.id).includes("to open"), t.dbg.nodeState(n).locked, n.id)); return r; };
+  assert.ok(check().get(nodes[0].id).includes("to open"));
+  t.dbg.S.completed[nodes[0].after.id] = { times: 1, best: 100 };
+  assert.ok(check().get(nodes[0].id).includes("Not read yet"));
+  t.dbg.S.nodes[nodes[0].id] = { n: 1, best: 100, part: true };
+  assert.ok(check().get(nodes[0].id).includes("Played a part"));
+  assert.ok(t.page.app.innerHTML.includes(`1 of ${nodes.length} read`));
+});
+
 // ── Tap a word for its meaning ── the meanings are worked out here again from the data, without the app's helpers.
 const split3 = (s) => s.trim().split(/\s+/);
 const glossary = (() => {
