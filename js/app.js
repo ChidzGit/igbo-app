@@ -1470,7 +1470,7 @@
       ex = R.queue[R.i];
     }
     if (!ex) return finishRun();
-    if (ex.item && !oneKind() && !ex.avoid) vary(ex, R.queue.slice(0, R.i));
+    if (ex.item && !oneKind() && !ex.avoid && R.mode !== "test") vary(ex, R.queue.slice(0, R.i));
     R.state = { answered: false };
     const flag = (it) => it && it.unsure ? flagHtml(true) : "";
     const listen = (it) => speakerBtn(it, true);
@@ -2245,10 +2245,10 @@
   };
   const canSay = () => S.speakOn && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
   EXT["dlg-line"] = {
-    render(ex) { return { body: `${dlgTranscript(ex, ex.idx, true)}<p class="text-caption mi-muted mi-center mi-mt-3">Line ${ex.idx + 1} of ${ex.lines.length}</p>${ex.me === ex.lines[ex.idx].who && canSay() ? `<div id="say-area"><button type="button" class="mi-btn mi-btn--secondary mi-btn--block text-button mi-mt-3" id="say">${ICON.mic}Say it</button></div>` : ""}`, foot: dnextBtn("Continue") }; },
+    render(ex) { return { body: `${dlgTranscript(ex, ex.idx, true)}<p class="text-caption mi-muted mi-center mi-mt-3">Line ${ex.idx + 1} of ${ex.lines.length}</p>${ex.me === ex.lines[ex.idx].who && canSay() ? `<div id="say-area"><button type="button" class="mi-btn mi-btn--secondary mi-btn--block text-button mi-mt-3" id="say-line">${ICON.mic}Say it</button></div>` : ""}`, foot: dnextBtn("Continue") }; },
     bind(ex) {
       bindDnext(); bindDlgReveal(ex);
-      const say = document.getElementById("say");
+      const say = document.getElementById("say-line");
       if (say) say.onclick = () => {
         document.getElementById("say-area").innerHTML = `<div class="mi-speak-area"><button type="button" class="mi-mic" id="mic" aria-label="Record">${ICON.mic}</button><p class="text-caption mi-muted" id="mic-status" role="status">Tap the mic, say your line, tap again to stop. This is not scored.</p></div><div class="mi-speak-result" id="speak-result"></div>`;
         bindSpeak({ item: ex.item || ex.lines[ex.idx] }, null, true); document.getElementById("mic").focus();
@@ -3055,7 +3055,8 @@
     on("mission-swap", () => { stopAudio(); if (swapMission()) showMission("mission-swap"); });
     on("mission-did", () => { stopAudio(); if (saidMission(it.ig)) { refreshStats(); viewDaily(); document.getElementById("mission-said")?.focus({ preventScroll: true }); } }); // the streak card changes too
     on("mission-family", () => { go("family"); history.pushState({ ...history.state, fam: "mission" }, ""); famOpen("mission"); });
-    app.querySelectorAll("[data-how]").forEach((b) => b.onclick = () => { if (save(() => { if (S.mission?.said) S.mission.how = b.dataset.how; }, { rollback: true })) showMission("mission-said"); });
+    const shownAt = Date.now(); // these answers appear where "I said it" was
+    app.querySelectorAll("[data-how]").forEach((b) => b.onclick = (e) => { if (e?.isTrusted && Date.now() - shownAt < CONT_WAIT) return; if (save(() => { if (S.mission?.said) S.mission.how = b.dataset.how; }, { rollback: true })) showMission("mission-said"); });
     if (focus) document.getElementById(focus)?.focus({ preventScroll: true });
   }
 
@@ -3305,6 +3306,7 @@
   function playEars(auto) {
     const ex = R.queue[R.i], q = (id) => document.getElementById(id);
     const ready = (on) => { R.state.heard = on; q("ear-1").disabled = q("ear-2").disabled = !on; };
+    if (R.state.answered) return playClip(audioFor(ex.ask).file, q("ear-play")); // only a replay: the answer buttons are gone
     ready(true); q("ear-say").textContent = "";
     playClip(audioFor(ex.ask).file, q("ear-play"), auto, { paused: stopAudio, failed() {
       if (!R || R.queue[R.i] !== ex || R.state.answered) return;
@@ -3665,7 +3667,8 @@
     const askReplace = (d, title, okLabel) => {
       syncFromStorage();
       confirmBox(title,
-        `You have ${S.xp} XP and ${plural(Object.keys(S.completed).length, "lesson")} done. The replacement has ${d.xp} XP and ${Object.keys(d.completed).length}. Your current progress is kept as a backup copy first.`, okLabel, () => {
+        `You have ${S.xp} XP and ${plural(Object.keys(S.completed).length, "lesson")} done. The replacement has ${d.xp} XP and ${Object.keys(d.completed).length}. Your current progress is kept as a backup copy first.`, okLabel, async () => {
+          await famLoad().catch(() => {}); // famKeep needs the clips another tab has recorded
           syncFromStorage();
           let prevBackup = null; try { prevBackup = localStorage.getItem(BACKUP_KEY); } catch (e) {}
           try { localStorage.setItem(BACKUP_KEY, JSON.stringify(S)); } catch (e) { return toast("Couldn't keep a backup copy, so nothing was changed."); }
@@ -3690,8 +3693,9 @@
       if (!d) return toast("The backup copy can't be used.");
       askReplace(d, "Restore the backup copy?", "Restore");
     };
-    document.getElementById("reset").onclick = () => {
+    document.getElementById("reset").onclick = async () => {
       if (confirm("Delete ALL progress? This cannot be undone. Family recordings on this device stay, with the answers given for them. You can delete them in Family check.")) {
+        await famLoad().catch(() => {}); // clips another tab has recorded
         if (save(() => { S = famKeep(defaults()); }, { replace: true, rollback: true })) { refreshStats(); go("home"); }
       }
     };
@@ -4158,6 +4162,7 @@
     }
     if (fam && location.hash === "#family") {
       if (history.state?.fam) return; // back on the word after a refused Back
+      if (sheetEl) { closeSheet(true); return history.forward(); } // Back closes the question about deleting, not the word
       if (!fam.leave()) return history.forward();
     }
     if (sheetTrigger && !history.state?.sheet && curView === location.hash.slice(1)) return closeSheet();
@@ -4205,7 +4210,7 @@
   });
   function onExternalSync() {
     refreshStats();
-    if (!R && !sheetEl && !history.state?.run && !document.body.classList.contains("results")) renderRoute();
+    if (!R && !fam && !sheetEl && !history.state?.run && !document.body.classList.contains("results")) renderRoute();
   }
   window.addEventListener("storage", (e) => {
     if (e.key !== STORE_KEY || !e.newValue || e.newValue === lastRaw) return;

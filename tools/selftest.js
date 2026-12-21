@@ -429,6 +429,8 @@ test("screen readers: Igbo is tagged in one place, and feedback goes to a live r
   assert.deepStrictEqual(set, ["lang=ig"]);
   assert.ok(/<\/main>\s*<div class="sr-only" id="say" role="status"/.test(read("index.html")), "#say sits outside #app");
   assert.ok(!read("js/app.js").includes('foot.setAttribute("role"'), "the sheet is not a second live region");
+  const shell = [...read("index.html").matchAll(/\bid="([\w-]+)"/g)].map((m) => m[1]);
+  assert.deepStrictEqual(shell.filter((id) => read("js/app.js").includes(`id="${id}"`)), [], "a screen reuses an id of the page around it");
 });
 
 test("grading: alternatives and same-English items are accepted, wrong answers and a missing dot are not", () => {
