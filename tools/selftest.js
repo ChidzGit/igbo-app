@@ -1127,6 +1127,46 @@ test("journey: old saves fill in quietly, a day is kept once reached, each new m
   assert.ok(!d.okState({ ...base, rush: { combo: "12" } }));
 });
 
+test("sharp ears: pairs differ in one contrast only and have two recordings; weak contrasts come more often; words untouched; saved field checked", () => {
+  const words = Object.fromEntries(lessons[0].items.map((i) => [i.ig, { s: 2, seen: 3, wrong: 1, last: "2026-12-01", due: "2026-12-30" }]));
+  const t = stage({ [KEY]: JSON.stringify({ xp: 0, completed: {}, words }) }, { now: "2026-12-15T10:00:00" }), d = t.dbg, cs = d.earContrasts(), A = t.W.AUDIO;
+  const file = (i) => A[Object.keys(A).find((k) => k.normalize("NFC") === i.ig.normalize("NFC"))].file, bytes = (i) => fs.readFileSync(path.join(ROOT, file(i)));
+  assert.strictEqual(cs[0].id, "dots"); assert.ok(cs.length >= 4);
+  cs.forEach((c) => {
+    assert.ok(c.pairs.length >= 3, c.id);
+    c.pairs.forEach(({ a, b, at }) => {
+      const name = a.ig + " / " + b.ig;
+      assert.ok(!a.unsure && !b.unsure && at.length && !/\s/.test(a.ig + b.ig), name);
+      assert.ok(!bytes(a).equals(bytes(b)), "same recording: " + name);
+      // with the two letters of each set made equal, nothing else may differ
+      const same = (ig) => c.sets.reduce((s, [x, y]) => s.replaceAll(y, x), d.strictKey(ig));
+      assert.strictEqual(same(a.ig), same(b.ig), name); assert.notStrictEqual(d.strictKey(a.ig), d.strictKey(b.ig), name);
+    });
+  });
+  const count = (id) => d.planEars().filter((x) => x.id === id).length, plan = d.planEars();
+  assert.strictEqual(plan.length, 10); assert.strictEqual(new Set(plan.map((x) => x.a.ig + "/" + x.b.ig)).size, 10); assert.ok(plan.every((x) => x.ask === x.a || x.ask === x.b));
+  cs.forEach((c) => assert.ok(count(c.id) >= 1, c.id));
+  const before = json(d.S.words), usual = count("a-o-dotted");
+  // a round: the dots always wrong, the rest right
+  const play = (dots) => {
+    d.startEars(); const R = d.R; d.answerEars(0); assert.strictEqual(R.answered, 0, "no answer before the sound");
+    while (d.R && R.i < R.queue.length) { const x = R.queue[R.i]; t.run(1000); d.answerEars(((x.ask === x.b) === (dots || x.id !== "dots")) ? 1 : 0); assert.ok(R.state.answered); R.i++; if (R.queue[R.i]) d.openEars(); }
+    d.finishEars(); assert.ok(!d.R); return R;
+  };
+  const R = play(false); assert.ok(R.correct < 10 && R.correct > 4);
+  assert.ok(d.S.ears.weak.dots >= 2 && d.S.ears.weak["a-o-dotted"] === 0); assert.strictEqual(d.S.xp, Math.min(5, Math.ceil(R.correct / 2))); assert.strictEqual(d.S.streak, 1);
+  d.S.ears.weak = { "a-o-dotted": 5 }; assert.ok(count("a-o-dotted") > usual, "a weak contrast comes more often");
+  play(true); play(true); assert.strictEqual(d.S.xpByDay["2026-12-15"], 10, "daily cap");
+  assert.deepStrictEqual(json(d.S.words), before);
+  // stopping before any answer saves nothing
+  const kept = t.ls[KEY]; d.startEars(); d.finishEars(); assert.strictEqual(t.ls[KEY], kept);
+  // a clip that fails closes the choices again
+  d.startEars(); t.audio.block = true; t.run(1000); d.answerEars(0); assert.strictEqual(d.R.answered, 0);
+  const ok = { xp: 0, completed: {}, words: {} };
+  assert.ok(d.okState(ok)); assert.ok(d.okState({ ...ok, ears: {} })); assert.ok(d.okState(json(d.S)));
+  [null, 5, [], { xp: -1 }, { xp: "1" }, { day: 5 }, { weak: [] }, { weak: { dots: 9 } }, { weak: { dots: "<b>" } }, { weak: { dots: 1.5 } }].forEach((ears) => assert.ok(!d.okState({ ...ok, ears }), JSON.stringify(ears)));
+});
+
 test("tap a word: the longest phrase with a meaning wins, in every item, story line and helper example", () => {
   const all = items.filter((i) => !isRead(i._ctx.les)).concat(texts(), C.helpers.map((h) => ({ ig: h.from }))); let seen = 0;
   all.forEach((it) => { const w = split3(it.ig); assert.deepStrictEqual(tapsOf(dbg.tapHtml(it)), w.map((_, k) => phraseAt(w, k, -1)), it.ig); seen += w.length; });
