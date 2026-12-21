@@ -115,8 +115,10 @@ S.completed["<lessonId>"]   // unchanged shape {times,best,date}; set when done 
 | `type-blank` | "Type the missing word" | New | optional | L2, L3, Practice | English prompt + Igbo sentence with one blank; one-word answer; key row shown. |
 | `fill-blank` | "Fill in the blank" | New | optional | L2, Practice | Sentence with a blank, 2-4 options, decoys from the same unit and word class (`kindOf`). |
 | `pattern` | "Select the missing word" + NEW PATTERN badge | New | optional | L2 only, only where the lesson defines `pattern` (2.8) | Two highlighted example sentences, then a third with a blank + 2 tiles. At most 2 per level. |
-| `listen-tap` | "Tap what you hear" | New | required | L2 (1), L3 (2) | Audio only, no text prompt; 4-8 Igbo tiles, 2 decoys; slow replay if a slow clip exists, else a normal replay; after the answer show "Meaning: ...". Button "Can't listen now" swaps the item for a text `bank`, no penalty. |
+| `listen-tap` | "Tap what you hear" | New | required | L2 (1), L3 (2) | Audio only, no text prompt; 4-8 Igbo tiles, 2 decoys; a Slow button replays the clip at 0.7 speed (every listening question and word card has one); after the answer show "Meaning: ...". Button "Can't listen now" swaps the item for a text `bank`, no penalty. |
 | `listen-mc` | "What did you hear?" | New | required | L1 (1), L2 | Audio only, 3 English options. Replaces `mc-lhear` for words (letters keep theirs). |
+| `listen-type` | "Type what you hear" | Have (21 Dec 2026) | required | Build, Produce, Recap (max 1), Practice, Review, daily test | Audio only, typed answer, one or two words, only items answered right before this run. Tones ignored, dots missing or extra = "almost"; another word with the same meaning is wrong. The meaning comes after. "Can't listen now" swaps it for `type`, no penalty. |
+| `listen-gap` | "Listen. Which word is missing?" | Have (21 Dec 2026) | required | Practice, Review, daily test, mixed and Listen rounds | A sentence answered before, with its own recording and every word shown: 50 of them after the whole course. The clip plays, the text has one gap, 3 options that sound clearly different. The English comes after. "Can't listen now" swaps it for `fill-blank` with the same gap, no penalty. |
 | `match` | "Select the matching pairs" | Have | optional | L1 (1), L2 (1), Practice | 3-5 pairs; no two with the same English (`matchSet`). |
 | `speak` | "Speak this sentence" | Have | required | L2, L3, max 1 per level | Keep the 25% rule and the "Can't speak now" skip. Off when `S.speakOn` is false. |
 | `reply` | "Complete the chat" | New | optional | Dialogue node, L3, Practice | Speaker line + 2 reply choices (one clearly unrelated). Built from dialogue lines (2.7). |
@@ -267,6 +269,7 @@ Counts: GUIDES 60 units (all non-reference units, 5 key phrases each, 33 key phr
 
 ### Show, then ask (17 Dec 2026)
 - Every new item of a level is shown on a card (`intro`) before anything asks for it. New = never answered, here or under the same spelling in another lesson. An item already answered elsewhere keeps its recognition question.
+- **Meet is gentle:** no typing, no sentences from outside the lesson, wrong options are items already shown when there are enough, and mistakes add at most 3 questions (no "Let's review what you missed!" round). Every miss is carried to the next level. No run opens with a speaking question.
 - The first question on it is recognition (`mc-ig2en`, `mc-en2ig` or `listen-mc`). Building, typing and speaking come later.
 - At most two items wait for their first question, so there are never more than two cards in a row. The "harder" headings give way to two phrase cards.
 - Cards are not questions: the counter at the top skips them. A level has 8 to 15 questions, and cards plus questions stay at 15 or fewer. Reading lessons have 5 sentences and only ask for the meaning, so some of their levels have 5 questions.
@@ -289,7 +292,7 @@ Counts: GUIDES 60 units (all non-reference units, 5 key phrases each, 33 key phr
 
 | Duolingo pattern | In our app? | Action |
 |---|---|---|
-| Lessons are mostly sentences (word -> phrase -> sentence ladder) | Partly: Recap >= 4 and Meet/Build >= 2 sentence exercises (median share Build 36%, Recap 46%) | **Done**: aims for Build 50%, Recap 60%, with no minimum (see "Teach before test"); single-word HARD items become sentences; optional `data/sentences.js` is used first |
+| Lessons are mostly sentences (word -> phrase -> sentence ladder) | Partly: Recap >= 4 and Meet/Build >= 2 sentence exercises (median share Build 36%, Recap 46%) | **Done**: aims for Build 50%, Recap 60%, none in Meet, with no minimum (see "Teach before test"); single-word HARD items become sentences; optional `data/sentences.js` is used first |
 | New words inside a translate exercise, no teaching screen (NEW WORD) | No, on purpose: a card first (see "Show, then ask") | none |
 | 12 items + 3 HARD, "make it harder" gear change, cap 15 | Yes | none |
 | NEW PATTERN (inductive grammar) | Yes, but rare (6 lessons) | Needs hand-written `pattern` data (content work), not built |

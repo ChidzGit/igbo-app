@@ -21,10 +21,22 @@ Progress is saved in your browser. Use **More → Export progress** to back it u
 - **Speaking**: record yourself saying the phrase and play it back. If your browser can recognise Igbo speech it scores you automatically; otherwise compare with the native speaker (🔊, played in the app) and grade yourself. Turn it off under More → Speaking, or tap "Can't speak now". Use Chrome or Edge and allow the microphone.
 - **Listen and speak**: a hands-free session of about 5 minutes. Hear a phrase, say it again, then try to remember it from the English before the recording answers. Open it from Learn (for your current unit) or from any unit in the lists. It uses only confirmed phrases with a real recording and tops up small units from Greetings or other units. There is no microphone or score, and finishing a session changes only your streak. Keep the screen open and unlocked: the session pauses when the phone locks or you switch apps, and closing the page ends it. Pause lengths are in `LISTEN` in `js/app.js`.
 - **Daily test**: 10 questions from words you've learned, chosen by spaced repetition (weak and due words first). One score per day, with a history chart.
+- **Tricky words**: a word missed 3 times or more that is still weak. Practice shows its card again, beside the word it is mixed up with, then asks an easy question and later a harder one.
 - **Streak and XP** appear at the top of Learn. The daily goal sits below the shortcuts. Change the goal in More.
 - **Letters tab**: the alphabet lives in its own tab (vowels, consonants, double letters). Tap a letter to hear it, or practise each group. It is not part of the Learn path, so Section 1 starts with Greetings.
 - **Native-speaker audio** 🔊: many words play a real recording right in the app (from [Lingua Libre](https://lingualibre.org) on Wikimedia Commons and the [Nkọwa okwu / IgboAPI dataset](https://huggingface.co/datasets/nkowaokwu/ibo-dict), CC BY 4.0). New words and speaking exercises play it automatically (turn off under More → Sound). Words without a clip link to Nkọwa okwu instead. Played clips are kept for offline use. Family recordings can be dropped into `audio/parent/` (see the README there). Credits: More → Audio credits.
 - **Words**: every word, with a strength meter, search, and a 🔊 button.
+- **Phrasebook** (More or Words): what to say in everyday moments with family, with a big card to show someone.
+- **Word rush** (Daily): a 60-second game on words you have learned, with a no-timer option.
+- **Practise your way** (Daily): choose a Mixed, Listen, Speak or Write round.
+- **I know this: test me**: skip lessons you already know by passing a short test. **Now write them** then checks your spelling.
+- **Say it for real** (Daily): one phrase a week to say to a real person.
+- **Family check** (More): a relative says whether words are right and can record them. Their recordings then play in lessons. Recordings stay on the device.
+- **Sharp ears** (Letters): tell apart sounds that are close, such as b and gb.
+- **Stories** (More): every conversation in one list. Finished ones can be replayed or played as one of the speakers.
+- **My words** (Words): star words to keep and practise.
+- **Your journey** (More): how many words you know and which places you have lit up.
+- **Use it without internet** (More): save all recordings on the phone, about 34 MB.
 - **⚑ flags**: words still waiting for a native-speaker check (see `QUESTIONS-FOR-PARENT.md`).
 
 ## Files
