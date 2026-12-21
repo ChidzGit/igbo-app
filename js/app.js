@@ -1391,6 +1391,13 @@
     startRun({ mode: "test", sec, lessons, pip: "Test · " + sec.title, queue: buildTest(sec, lessons) });
   }
 
+  // After a passed test: a Write round on the lessons it skipped, words the test asked first. Empty when too few can be typed.
+  function buildTestWrite(lessons) {
+    const k = shownSoFar(), items = shuffle(lessons.flatMap((l) => l.items)).filter((it) => ROUND_TYPES.write(it, k)[0]).sort((a, b) => !answered(a._key) - !answered(b._key)).slice(0, DAILY_LEN);
+    if (items.length < ROUND_MIN) return [];
+    return showFirst(items.map((it) => mk("type", it, null, it._ctx.les))).map((e) => e.type === "intro" ? e : Object.assign(e, { type: "type" })); // a new word: its card, then still typed
+  }
+
   // Speaking from memory: a word at strength 3 or more, outside a skill's first level, whose English does not hold the Igbo.
   const okRecall = (it) => R.level !== "meet" && S.words[it._key]?.s >= 3 && notLetters(it) && wordCount(it.ig) <= 8 && !it.ig.includes("…") && !tellsIgbo(it);
   // When another learned word could answer the same English: the number of words, and the first letters that tell them apart.
@@ -1989,6 +1996,7 @@
       extra = `You scored ${right} / ${total}.`;
     } else { xp = 5; title = "Practice done!"; }
     addXp(xp); markActive(); save(); refreshStats();
+    const write = r.mode === "test" && !failed ? buildTestWrite(r.lessons) : [];
     const secs = Math.max(1, Math.round((Date.now() - r.start) / 1000));
     const time = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
     // Title follows the outcome.
@@ -2028,6 +2036,7 @@
       ${nextKey ? `<button class="gold" id="next-level">${failed ? "Start the lessons" : `Next: Level ${nodeProgress(nextX.les).keys.indexOf(nextKey) + 1} · ${esc(levelName(nextKey))}`}${icon("go")}</button>` : ""}
       ${more ? `<button class="gold" id="review-more">Review ${more} more${icon("go")}</button>` : ""}
       <button class="${nextKey || more ? "wide" : "gold"}" id="done">${nextKey ? "Back to the town" : "Continue"}</button>
+      ${write.length ? `<button class="wide" id="write-them">Now write them${icon("go")}</button>` : ""}
       <p class="text-gloss mi-muted">${esc(cheer)}${extra ? " " + esc(extra) : ""}</p>
       <p class="text-gloss mi-muted">${esc(tomorrowLine())}</p>
       ${say ? `<div class="mi-card mi-card--rows"><h2 class="text-heading">Try this on someone today</h2><div class="mi-meaning-row"><p><span class="mi-ig text-word">${esc(say.ig)}</span><br><span class="text-caption mi-muted">${esc(say.en)}</span></p>${audioFor(say) ? speakerBtn(say, false) : ""}</div></div>` : ""}
@@ -2039,6 +2048,7 @@
     if (nl) { nl.onclick = () => startLevel(nextX, nextKey); nl.focus({ preventScroll: true }); } else document.getElementById("done").focus({ preventScroll: true });
     document.getElementById("done").onclick = () => r.mode === "dialogue" && curView === "stories" ? backTo() : go(r.mode === "daily" || (r.round && curView === "daily") ? "daily" : r.round === "starred" ? "words" : r.mode === "lesson" && findLesson(r.lessonId).sec.reference ? "letters" : "home");
     if (more) document.getElementById("review-more").onclick = () => startRound("mixed", true);
+    if (write.length) document.getElementById("write-them").onclick = () => startRun({ mode: "practice", round: "write", queue: write });
     const pm = document.getElementById("practise-missed");
     if (pm) pm.onclick = () => startRun({ mode: "practice", queue: buildPractice(missed) });
   }
@@ -4221,7 +4231,7 @@
     if (!document.hidden && syncFromStorage()) onExternalSync();
   });
   window.addEventListener("pagehide", interruptListen);
-  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { tapHtml, meaningHtml, learnedItems, listenPool, planListen, startListen, listenAct, leaveRun, playClip, stopAudio, units, nextSkill, okState, typedGrade, grade, save, liveStreak, markActive, finishRun, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, buildReview, buildLesson, altType, submit, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx, dlgTf, plain, enOverlap, numVal, picOpts, picClash, PIC_CLASH, wordRank, examplesFor, learnedWords, dueWords, roundPool, buildRound, startRound, renderRoute, buildTest, startTest, PHRASEBOOK, phraseItems, famList, famText, famFile, partQueue, partRoles, partClash, itemForIg, startRush, beginRush, rushPool, rushQuestion, rushScore, answerRush, okListenType, startRun, renderStep, metWords, tomorrowLine, sayPhrase, recallHint, MARKS, LEVELS, knownWords, newMarks, earContrasts, planEars, startEars, openEars, answerEars, finishEars, famPlays, voiceBtn, speakerBtn, playVoice, famKeep, famClips: () => famClips, isNew, endWelcome, showTip, isTricky, trickyWords, lookAlike, twinOf, trickyExample, helpTricky, buildTricky, buildPractice, okListenGap, gapSpots, shownSoFar, tagIgbo, missionPool, mission, swapMission, saidMission, setStar, starredWords });
+  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { tapHtml, meaningHtml, learnedItems, listenPool, planListen, startListen, listenAct, leaveRun, playClip, stopAudio, units, nextSkill, okState, typedGrade, grade, save, liveStreak, markActive, finishRun, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, buildReview, buildLesson, altType, submit, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx, dlgTf, plain, enOverlap, numVal, picOpts, picClash, PIC_CLASH, wordRank, examplesFor, learnedWords, dueWords, roundPool, buildRound, startRound, renderRoute, buildTest, startTest, PHRASEBOOK, phraseItems, famList, famText, famFile, partQueue, partRoles, partClash, itemForIg, buildTestWrite, startRush, beginRush, rushPool, rushQuestion, rushScore, answerRush, okListenType, startRun, renderStep, metWords, tomorrowLine, sayPhrase, recallHint, MARKS, LEVELS, knownWords, newMarks, earContrasts, planEars, startEars, openEars, answerEars, finishEars, famPlays, voiceBtn, speakerBtn, playVoice, famKeep, famClips: () => famClips, isNew, endWelcome, showTip, isTricky, trickyWords, lookAlike, twinOf, trickyExample, helpTricky, buildTricky, buildPractice, okListenGap, gapSpots, shownSoFar, tagIgbo, missionPool, mission, swapMission, saidMission, setStar, starredWords });
   stampMarks();
   renderRoute();
   // The list of clips arrives just after the first screen: draw it again so its speakers can use them.

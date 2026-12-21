@@ -1187,6 +1187,17 @@ test("a passed unit test finishes its lessons, keeps older records and brings th
   assert.ok(!t.dbg.unitNodes(t.dbg.units.get(sec.id)).some((n) => t.dbg.nodeState(n).locked && n.kind === "skill"));
 });
 
+test("after a passed unit test, the Write round types its words, with a card first for a word never shown", () => {
+  const t = load(), sec = t.dbg.units.get("numbers");
+  sitTest(t, sec.id, () => false); t.dbg.finishRun();
+  const q = t.dbg.buildTestWrite(sec.lessons), typed = q.filter((e) => e.type === "type");
+  assert.ok(typed.length >= 5 && typed.length <= 10 && q.every((e) => e.type === "type" || e.type === "intro"));
+  typed.forEach((e) => assert.ok(t.dbg.S.words[e.item.ig] || q[q.indexOf(e) - 1]?.item === e.item, e.item.ig));
+  t.dbg.S.words = {};
+  const fresh = t.dbg.buildTestWrite(sec.lessons);
+  fresh.forEach((e, i) => e.type === "type" && assert.ok(fresh[i - 1].type === "intro" && fresh[i - 1].item === e.item, e.item.ig));
+});
+
 test("a failed or abandoned unit test changes no lesson, word or XP", () => {
   const t = load({}, null, { env: { confirm: () => true } }), keep = () => { const { completed, levels, words, xp } = json(t.dbg.S); return { completed, levels, words, xp }; }, before = keep();
   sitTest(t, "numbers", (k) => k < 4); t.dbg.finishRun(); assert.deepStrictEqual(keep(), before); // 11 of 15
