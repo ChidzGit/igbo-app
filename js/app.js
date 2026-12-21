@@ -1738,11 +1738,11 @@
     } else if (r.mode === "lesson") {
       const first = !S.completed[r.lessonId];
       const fx = findLesson(r.lessonId), nx = fx && fx.sec.lessons[fx.li + 1];
-      if (first && nx) unlocked = nx.title;
+      if (first && nx && !fx.sec.reference) unlocked = nx.title;
       xp = first ? 15 : 8;
       const prev = S.completed[r.lessonId] || { times: 0, best: 0 };
       S.completed[r.lessonId] = { times: prev.times + 1, best: Math.max(prev.best, acc), date: today() };
-      if (first) extra = "New words added to your daily test.";
+      if (first && !fx.sec.reference) extra = "New words added to your daily test.";
     } else if (r.mode === "node" || r.mode === "dialogue") {
       // Optional nodes: practice, unit review, story. XP + word strength (grade() ran per answer); never gate anything.
       const nd = r.node, prev = S.nodes[nd.id] || { n: 0, best: 0 };
@@ -1833,7 +1833,7 @@
     window.scrollTo(0, 0);
     const nl = document.getElementById("next-level");
     if (nl) { nl.onclick = () => startLevel(nextX, nextKey); nl.focus({ preventScroll: true }); } else document.getElementById("done").focus({ preventScroll: true });
-    document.getElementById("done").onclick = () => go(r.mode === "daily" || (r.round && curView === "daily") ? "daily" : "home");
+    document.getElementById("done").onclick = () => go(r.mode === "daily" || (r.round && curView === "daily") ? "daily" : r.mode === "lesson" && findLesson(r.lessonId).sec.reference ? "letters" : "home");
     if (more) document.getElementById("review-more").onclick = () => startRound("mixed", true);
     const pm = document.getElementById("practise-missed");
     if (pm) pm.onclick = () => startRun({ mode: "practice", queue: buildPractice(missed) });
