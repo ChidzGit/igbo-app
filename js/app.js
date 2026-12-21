@@ -2632,7 +2632,7 @@
           ${left.length ? `<h3>Next up</h3><ul class="marks">${soon.map(row).join("")}</ul>` : ""}
           ${later.length ? `<details id="marks-more"><summary>${later.length} more to reach${icon("right")}</summary><ul class="marks">${later.map(row).join("")}</ul></details>` : ""}</section>
         <section><h2>Practice days</h2><p>${active ? `You earned XP on ${active} day${active === 1 ? "" : "s"} in the last 12 weeks.` : "Days you earn XP light up here."}</p>
-          <div class="days" aria-hidden="true">${days}</div><p class="days-key" aria-hidden="true"><span>12 weeks ago</span><span>This week</span></p></section>
+          ${S.mission?.used.length ? `<p>You have said ${S.mission.used.length} phrase${S.mission.used.length === 1 ? "" : "s"} to someone in real life.</p>` : ""}<div class="days" aria-hidden="true">${days}</div><p class="days-key" aria-hidden="true"><span>12 weeks ago</span><span>This week</span></p></section>
       </div>`;
     document.getElementById("back").onclick = () => backTo("home");
   }
