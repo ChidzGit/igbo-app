@@ -2005,7 +2005,7 @@
       <p class="text-gloss mi-muted">${esc(tomorrowLine())}</p>
       ${say ? `<div class="mi-card mi-card--rows"><h2 class="text-heading">Try this on someone today</h2><div class="mi-meaning-row"><p><span class="mi-ig text-word">${esc(say.ig)}</span><br><span class="text-caption mi-muted">${esc(say.en)}</span></p>${audioFor(say) ? speakerBtn(say, false) : ""}</div></div>` : ""}
       ${missed.length ? `<div class="mi-card mi-card--rows"><h2 class="text-heading">Words to review</h2>${missed.map((it) => wordRow(it, it.en)).join("")}<button class="mi-btn mi-btn--secondary mi-btn--block text-button mi-mt-3" id="practise-missed">Practise these</button></div>` : ""}
-      ${words.length ? `<div class="mi-card mi-card--rows"><h2 class="text-heading">Words from this ${r.mode === "lesson" ? "lesson" : "round"}</h2>${words.map((it) => wordRow(it, it.en)).join("")}</div>` : ""}
+      ${words.length && !(words.length === missed.length && missed.every((it) => seen.has(it._key))) ? `<div class="mi-card mi-card--rows"><h2 class="text-heading">Words from this ${r.mode === "lesson" ? "lesson" : "round"}</h2>${words.map((it) => wordRow(it, it.en)).join("")}</div>` : ""}
     </div></div>`;
     window.scrollTo(0, 0);
     const nl = document.getElementById("next-level");
