@@ -2651,9 +2651,9 @@
     for (let i = 0; i < 84; i++) { const k = addDays(first, i), on = S.xpByDay[k] > 0 && k <= t; if (on) active++; days += `<i class="${on ? "on" : k > t ? "later" : ""}${k === t ? " now" : ""}"></i>`; }
     app.innerHTML = `${heading("Your journey", "home", "Town", "map")}
       <section class="rank"><small>Level ${at + 1} of ${LEVELS.length}</small><h2>${lv.name}</h2>
-        <p>You know ${words(n3)}. ${next ? `Next: ${next.at}, enough to ${next.can}.` : `That is enough to ${lv.can}.`}</p>
+        <p>You know ${words(n3)}${growing ? `, and ${words(growing)} practised and on the way` : ""}. ${next ? `Next: ${next.at}, enough to ${next.can}.` : `That is enough to ${lv.can}.`}</p>
         ${next ? `<progress aria-label="Words towards the next level" max="${next.at - lv.at}" value="${n3 - lv.at}"></progress>` : ""}
-        <p class="rank-note">A word counts once you get it right on three different days.${growing ? ` ${growing} more on the way.` : ""}</p></section>
+        <p class="rank-note">A word counts once you get it right on three different days.</p></section>
       <div class="stack journey">
         <section><h2>The town</h2><p>Each lesson you finish lights a place up.</p><div class="lits">${tiles}</div></section>
         <section><h2>Milestones <span class="mark-count">${got.length}<span aria-hidden="true">/</span><span class="sr-only"> of </span>${MARKS.length}</span></h2>
