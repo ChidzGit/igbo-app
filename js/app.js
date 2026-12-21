@@ -218,7 +218,8 @@
       && each(d.daily, (x) => o(x) && n(x.score) && n(x.total)) && each(d.xpByDay, n)
       && each(d.family, (a) => o(a) && ["yes", "diff", "unsure"].includes(a.v) && (a.alt === undefined || (typeof a.alt === "string" && a.alt.length <= 200)) && (a.date === undefined || /^\d{4}-\d\d-\d\d$/.test(a.date)))
       && Object.keys(d.family || {}).every((k) => k.length <= 200) && each(d.familyAt, (k) => typeof k === "string" && k.length <= 200)
-      && (d.rush === undefined || (o(d.rush) && ["best", "calm", "xp"].every((k) => d.rush[k] === undefined || (n(d.rush[k]) && d.rush[k] >= 0)) && (d.rush.day === undefined || typeof d.rush.day === "string"))); // Word rush: best scores with and without the timer, and the XP it gave on one day
+      && each(d.marks, (x) => typeof x === "string" && /^(\d{4}-\d\d-\d\d)?$/.test(x)) // milestones: id -> the day it was reached, "" when it was reached before days were kept
+      && (d.rush === undefined || (o(d.rush) && ["best", "calm", "xp", "combo"].every((k) => d.rush[k] === undefined || (n(d.rush[k]) && d.rush[k] >= 0)) && (d.rush.day === undefined || typeof d.rush.day === "string"))); // Word rush: best scores with and without the timer, the longest combo, and the XP it gave on one day
   }
   function parseState(raw) {
     if (!raw) return null;
@@ -290,7 +291,7 @@
     const d = parseState(raw);
     if (!d) return false;
     S = Object.assign(defaults(), d);
-    migrateState();
+    migrateState(); stampMarks();
     lastRaw = raw;
     return true;
   }
@@ -305,6 +306,7 @@
     if (!replace) syncFromStorage();
     const prev = rollback ? JSON.stringify(S) : null;
     if (fn) fn();
+    stampMarks();
     const raw = JSON.stringify(S);
     try {
       localStorage.setItem(STORE_KEY, raw);
@@ -1741,6 +1743,7 @@
       // Optional nodes: practice, unit review, story. XP + word strength (grade() ran per answer); never gate anything.
       const nd = r.node, prev = S.nodes[nd.id] || { n: 0, best: 0 };
       const rec = { n: prev.n + 1, best: Math.max(prev.best || 0, acc), date: today() };
+      if (prev.part || r.queue.some((ex) => ex.type === "dlg-part")) rec.part = true; // played as one of the speakers
       if (nd.kind === "review") {
         const passed = acc >= 70; rec.passed = !!prev.passed || passed;
         xp = passed ? (prev.passed ? 10 : 20) : 8; title = passed ? "Unit review passed!" : "Almost there!";
@@ -1812,6 +1815,7 @@
         <div><strong>+${xp}</strong>XP</div>${score}<div><strong>${time}</strong>Time</div>
       </div>
       <p class="streak">${icon("fire")}${streak}-day streak</p>${weekRow()}
+      ${newMarks()}
       ${unlocked ? `<p class="mi-unlocked text-body"><b>Next lesson unlocked:</b> ${esc(unlocked)}</p>` : ""}
       ${nextKey ? `<button class="gold" id="next-level">${failed ? "Start the lessons" : `Next: Level ${nodeProgress(nextX.les).keys.indexOf(nextKey) + 1} · ${esc(levelName(nextKey))}`}${icon("go")}</button>` : ""}
       ${more ? `<button class="gold" id="review-more">Review ${more} more${icon("go")}</button>` : ""}
@@ -2332,6 +2336,97 @@
     }
   }
 
+  /* ───────────── Your journey: a level from words really known, the town lighting up, milestones and practice days ───────────── */
+  // Word strength counts days answered right, so 3 takes at least three days. Letters and extra sentences are not counted.
+  const knownWords = (from = 3) => Object.entries(S.words).filter(([k, w]) => { const v = itemIndex[k]; return w.s >= from && v && !v.section.reference && v.lesson.items.includes(v.item); }).length;
+  const LEVELS = [
+    { at: 0, name: "First steps" },
+    { at: 10, name: "Friendly hello", can: "greet someone and be polite" },
+    { at: 25, name: "New neighbour", can: "say hello and a little about yourself" },
+    { at: 50, name: "Welcome guest", can: "follow greetings and simple family talk" },
+    { at: 100, name: "Familiar face", can: "pick out words you know in everyday talk" },
+    { at: 250, name: "Good company", can: "join in short, simple chats" },
+    { at: 500, name: "Regular visitor", can: "manage many everyday situations" },
+    { at: 1000, name: "Part of the town", can: "follow a good part of everyday talk" }
+  ];
+  const placeLessons = (p) => p.units.flatMap((id) => units.get(id)?.lessons || []);
+  const stories = () => Object.entries(S.nodes).filter(([id]) => id.startsWith("dlg-"));
+  const storyCount = () => stories().length, known = () => knownWords();
+  // The longest run the saved days prove. Listening gives no XP, so the saved streak can be the longer one.
+  function longestStreak() {
+    let run = 0, best = S.streak, prev = null;
+    Object.keys(S.xpByDay).filter((d) => S.xpByDay[d] > 0).sort().forEach((d) => { run = prev && d === addDays(prev, 1) ? run + 1 : 1; prev = d; best = Math.max(best, run); });
+    return best;
+  }
+  // Reached when have() gets to need. Ids are saved in S.marks: never rename or reuse one.
+  const MARKS = [
+    { id: "lesson", name: "First light", art: icon("star"), need: 1, how: "Finish every level of one lesson.", have: () => Object.keys(S.completed).length },
+    { id: "story", name: "Story time", art: ICON.chat, need: 1, how: "Finish a story in any unit.", have: storyCount },
+    { id: "part", name: "In character", art: icon("say"), need: 1, how: "Open a story you have finished and play a part.", have: () => stories().filter(([, n]) => n.part).length },
+    { id: "review", name: "Unit passed", art: ICON.trophy, need: 1, how: "Finish a unit’s lessons, then score 70% in its review.", have: () => Object.entries(S.nodes).filter(([id, n]) => id.startsWith("ur:") && n.passed).length },
+    { id: "daily", name: "Full marks", art: ICON.test, need: 1, how: "Get every answer right in a daily test.", have: () => Object.values(S.daily).filter((d) => d.total > 0 && d.score === d.total).length },
+    { id: "streak7", name: "One week", art: icon("fire"), need: 7, how: "Practise 7 days in a row.", have: longestStreak },
+    { id: "words50", name: "50 words", art: "50", need: 50, how: "Know 50 words well.", have: known },
+    { id: "combo", name: "Quick thinker", art: icon("time"), need: 12, how: "Get 12 in a row in one Word rush.", have: () => S.rush?.combo || 0 },
+    { id: "family", name: "Family approved", art: icon("home"), need: 1, how: "Have a relative mark a word as right in Family check.", have: () => Object.values(S.family || {}).filter((a) => a.v === "yes").length },
+    { id: "town", name: "Round the town", art: icon("compass"), need: places.length, how: "Finish a lesson in every place in town.", have: () => places.filter((p) => doneCount(placeLessons(p))).length },
+    { id: "stories5", name: "Storyteller", art: icon("book"), need: 5, how: "Finish 5 different stories.", have: storyCount },
+    { id: "words100", name: "100 words", art: "100", need: 100, how: "Know 100 words well.", have: known },
+    { id: "streak30", name: "A whole month", art: icon("daily"), need: 30, how: "Practise 30 days in a row.", have: longestStreak },
+    { id: "words250", name: "250 words", art: "250", need: 250, how: "Know 250 words well.", have: known },
+    { id: "place", name: "Lights on", art: icon("sun"), need: 1, how: "Finish every lesson in one place.", have: () => places.filter((p) => placeLessons(p).every((l) => S.completed[l.id])).length }
+  ];
+  const fresh = new Set(); // reached now, not yet shown on a results screen
+  // Runs on every save. A day is kept once set, even if words fade later. Progress from before milestones existed is filled in without a day or a message.
+  function stampMarks() {
+    const quiet = !S.marks;
+    if (quiet) S.marks = {};
+    MARKS.forEach((m) => {
+      if (Object.hasOwn(S.marks, m.id) || m.have() < m.need) return;
+      S.marks[m.id] = quiet ? "" : today();
+      if (!quiet) fresh.add(m.id);
+    });
+  }
+  const emblem = (m, on) => `<span class="mark-art${on ? " is-on" : ""}" aria-hidden="true"><span>${m.art}</span></span>`;
+  function newMarks() {
+    const got = MARKS.filter((m) => fresh.has(m.id) && Object.hasOwn(S.marks, m.id));
+    fresh.clear();
+    return got.length ? `<p class="mark-new">${emblem(got[0], true)}<span>New milestone${got.length > 1 ? "s" : ""}: <b>${got.map((m) => m.name).join(", ")}</b></span></p>` : "";
+  }
+  function viewJourney() {
+    const n3 = known(), growing = knownWords(1) - n3, at = LEVELS.filter((l) => n3 >= l.at).length - 1, lv = LEVELS[at], next = LEVELS[at + 1];
+    const words = (n) => `${n} word${n === 1 ? "" : "s"}`;
+    const day = (d) => { const [y, m, dd] = d.split("-").map(Number); return new Date(y, m - 1, dd).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }); };
+    const tiles = places.map((p) => {
+      const all = placeLessons(p), done = doneCount(all), lit = done / all.length;
+      return `<button class="lit" data-route="place-${p.id}" style="--cx:${p.x}%;--cy:${p.y}%;--lit:${lit.toFixed(3)}"><span class="lit-name">${icon(p.id)}${esc(p.name)}</span>
+        <span class="lit-count">${done}<span aria-hidden="true">/</span><span class="sr-only"> of </span>${all.length} lessons</span><i aria-hidden="true"></i></button>`;
+    }).join("");
+    const got = MARKS.filter((m) => Object.hasOwn(S.marks, m.id));
+    const left = MARKS.filter((m) => !got.includes(m)).map((m) => ({ m, n: m.have() })).sort((a, b) => b.n / b.m.need - a.n / a.m.need); // nearest first
+    const soon = left.filter((x) => !left.some((o) => o.m.have === x.m.have && o.m.need < x.m.need)).slice(0, 3), later = left.filter((x) => !soon.includes(x)); // not 100 and 250 words side by side
+    const row = ({ m, n }) => `<li>${emblem(m)}<span><b>${m.name}</b>${m.how}</span>${m.need > 1 ? `<span class="mark-count">${n}<span aria-hidden="true">/</span><span class="sr-only"> of </span>${m.need}</span>` : ""}</li>`;
+    // 12 weeks, one column a week from Monday; days still to come stay empty.
+    const t = today(), [y, mo, d] = t.split("-").map(Number), first = addDays(t, -77 - (new Date(y, mo - 1, d).getDay() + 6) % 7);
+    let days = "", active = 0;
+    for (let i = 0; i < 84; i++) { const k = addDays(first, i), on = S.xpByDay[k] > 0 && k <= t; if (on) active++; days += `<i class="${on ? "on" : k > t ? "later" : ""}${k === t ? " now" : ""}"></i>`; }
+    app.innerHTML = `${heading("Your journey", "home", "Town", "map")}
+      <section class="rank"><small>Level ${at + 1} of ${LEVELS.length}</small><h2>${lv.name}</h2>
+        <p>You know ${words(n3)}. ${next ? `Next: ${next.at}, enough to ${next.can}.` : `That is enough to ${lv.can}.`}</p>
+        ${next ? `<progress aria-label="Words towards the next level" max="${next.at - lv.at}" value="${n3 - lv.at}"></progress>` : ""}
+        <p class="rank-note">A word counts once you get it right on three different days.${growing ? ` ${growing} more on the way.` : ""}</p></section>
+      <div class="stack journey">
+        <section><h2>The town</h2><p>Each lesson you finish lights a place up.</p><div class="lits">${tiles}</div></section>
+        <section><h2>Milestones <span class="mark-count">${got.length}<span aria-hidden="true">/</span><span class="sr-only"> of </span>${MARKS.length}</span></h2>
+          ${got.length ? `<ul class="marks-got" aria-label="Reached">${got.map((m) => `<li>${emblem(m, true)}<b>${m.name}</b>${S.marks[m.id] ? `<small>${day(S.marks[m.id])}</small>` : ""}</li>`).join("")}</ul>` : ""}
+          ${left.length ? `<h3>Next up</h3><ul class="marks">${soon.map(row).join("")}</ul>` : ""}
+          ${later.length ? `<details id="marks-more"><summary>${later.length} more to reach${icon("right")}</summary><ul class="marks">${later.map(row).join("")}</ul></details>` : ""}</section>
+        <section><h2>Practice days</h2><p>${active ? `You earned XP on ${active} day${active === 1 ? "" : "s"} in the last 12 weeks.` : "Days you earn XP light up here."}</p>
+          <div class="days" aria-hidden="true">${days}</div><p class="days-key" aria-hidden="true"><span>12 weeks ago</span><span>This week</span></p></section>
+      </div>`;
+    document.getElementById("back").onclick = () => backTo("home");
+  }
+
   function lessonIntro(x) {
     const { sec, les } = x;
     const rec = S.completed[les.id], np = nodeProgress(les);
@@ -2486,7 +2581,7 @@
     } else if (phase === "finished") {
       const streak = R.saved ? "You kept your streak today." : "Couldn’t save your streak.";
       art("check");
-      q(".copy").innerHTML = `<small>${unit}</small><h2>Session complete</h2><p>${R.deck.length} phrases practised · ${R.queue.filter((x) => !x.hear).length} turns to recall</p><p class="streak">${icon("fire")}${streak}</p>`;
+      q(".copy").innerHTML = `<small>${unit}</small><h2>Session complete</h2><p>${R.deck.length} phrases practised · ${R.queue.filter((x) => !x.hear).length} turns to recall</p><p class="streak">${icon("fire")}${streak}</p>${newMarks()}`;
       foot.innerHTML = `<div class="recap">${R.deck.map((x) => `<button data-audio="${esc(x.file)}" aria-label="Play ${esc(x.en)}"><span lang="ig">${esc(x.ig)}</span><span>${esc(x.en)}</span>${icon("volume")}</button>`).join("")}</div>${quiet("again", icon("replay") + "Practise again")}${gold("exit", "Done")}`;
       say.textContent = "Session complete. " + streak;
     } else {
@@ -2783,7 +2878,7 @@
     R = null;
     save(() => {
       old = S.rush?.[slot] || 0; xp = rushXp(r.right);
-      S.rush = { ...S.rush, [slot]: Math.max(old, r.score), day: today(), xp: (S.rush?.day === today() ? S.rush.xp || 0 : 0) + xp };
+      S.rush = { ...S.rush, [slot]: Math.max(old, r.score), combo: Math.max(S.rush?.combo || 0, r.longest), day: today(), xp: (S.rush?.day === today() ? S.rush.xp || 0 : 0) + xp };
       r.missed.forEach((it, key) => { const w = S.words[key]; if (w && w.due > today()) w.due = today(); });
       if (r.right) { if (xp) addXp(xp); markActive(); }
     }, { rollback: true });
@@ -2797,6 +2892,7 @@
         <small>Word rush${r.calm ? ", no timer" : ""}</small><h1>${isBest ? "New best!" : r.calm ? "Round done" : "Time!"}</h1><p class="rush-total">${r.score}<span class="sr-only"> points</span></p></div>
       <div class="wrap"><div class="statline"><div><strong>${Math.max(old, r.score)}</strong>Best</div><div><strong>${r.longest}</strong>Longest combo</div><div><strong>${r.right}</strong>Right</div></div>
       <p class="text-gloss mi-muted">${xp ? `+${xp} XP` : r.right ? "You have today's XP from Word rush. Play on for fun." : "Get one word right to earn XP."}</p>
+      ${newMarks()}
       <button class="gold" id="rush-again">Play again${icon("replay")}</button><button class="wide" id="done">Done</button>
       ${missed.length ? `<div class="mi-card mi-card--rows"><h2 class="text-heading">Words you missed</h2>${missed.map((it) => wordRow(it, it.en)).join("")}</div>` : ""}</div>
       <div class="sr-only" role="status" id="rush-say"></div></div>`;
@@ -2941,6 +3037,7 @@
       <div class="mi-card"><h2 class="text-heading">Your progress</h2>
         <p class="text-body">${S.xp} XP · ${liveStreak()}-day streak · ${Object.keys(S.completed).length}/${allLessons.length} lessons · ${learned}/${total} words</p>
         ${barChart(days.map((d) => ({ pct: ((S.xpByDay[d] || 0) / max) * 100, title: `${d}: ${S.xpByDay[d] || 0} XP`, tick: d.slice(8) })), "XP earned per day, last 14 days")}
+        <button class="mi-btn mi-btn--secondary mi-btn--block text-button mi-mt-3" data-route="journey">Your journey</button>
         <div class="mi-field"><label class="text-body" for="goal">Daily XP goal</label>
           <span class="mi-select-wrap"><select class="mi-select text-body" id="goal">${[10, 20, 30, 50, 80].map((g) => `<option value="${g}" ${g === S.goal ? "selected" : ""}>${g} XP</option>`).join("")}</select></span></div>
       </div>
@@ -3344,7 +3441,7 @@
   }
 
   /* ───────────── router ───────────── */
-  const views = { home: viewHome, daily: viewDaily, words: viewWords, letters: viewLetters, more: viewMore, family: viewFamily };
+  const views = { home: viewHome, daily: viewDaily, words: viewWords, letters: viewLetters, more: viewMore, family: viewFamily, journey: viewJourney };
   let curView = null;
   // Keep scroll and open panels with the browser entry, separate from saved progress.
   function remember(listen) { // listen: the unit whose Listen and speak button gets focus back
@@ -3395,7 +3492,7 @@
     stopAudio(); fam?.stopMic?.(); fam = null;
     document.body.classList.remove("in-lesson", "results");
     document.querySelectorAll(".tab").forEach((b) => {
-      if (b.dataset.nav === (tab === "family" ? "more" : tab)) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+      if (b.dataset.nav === (tab === "family" || tab === "journey" ? "more" : tab)) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
     });
     app.className = choose ? "select-in" : place || unit ? "enter-in" : "";
     window.scrollTo(0, 0);
@@ -3479,6 +3576,7 @@
     if (!document.hidden && syncFromStorage()) onExternalSync();
   });
   window.addEventListener("pagehide", interruptListen);
-  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { tapHtml, meaningHtml, learnedItems, listenPool, planListen, startListen, listenAct, leaveRun, playClip, stopAudio, units, nextSkill, okState, typedGrade, grade, save, liveStreak, markActive, finishRun, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, buildReview, buildLesson, altType, submit, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx, dlgTf, plain, enOverlap, numVal, picOpts, picClash, PIC_CLASH, wordRank, examplesFor, learnedWords, dueWords, roundPool, buildRound, startRound, renderRoute, buildTest, startTest, PHRASEBOOK, phraseItems, famList, famText, famFile, partQueue, partRoles, partClash, itemForIg, startRush, beginRush, rushPool, rushQuestion, rushScore, answerRush, okListenType, startRun, renderStep, metWords, tomorrowLine, sayPhrase, recallHint });
+  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { tapHtml, meaningHtml, learnedItems, listenPool, planListen, startListen, listenAct, leaveRun, playClip, stopAudio, units, nextSkill, okState, typedGrade, grade, save, liveStreak, markActive, finishRun, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, buildReview, buildLesson, altType, submit, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx, dlgTf, plain, enOverlap, numVal, picOpts, picClash, PIC_CLASH, wordRank, examplesFor, learnedWords, dueWords, roundPool, buildRound, startRound, renderRoute, buildTest, startTest, PHRASEBOOK, phraseItems, famList, famText, famFile, partQueue, partRoles, partClash, itemForIg, startRush, beginRush, rushPool, rushQuestion, rushScore, answerRush, okListenType, startRun, renderStep, metWords, tomorrowLine, sayPhrase, recallHint, MARKS, LEVELS, knownWords, newMarks });
+  stampMarks();
   renderRoute();
 })();

@@ -1155,3 +1155,53 @@ body:has(.mi-pop) { overflow: hidden; }
   .rush-copy { padding-block: 6px; }
   .rush footer { padding-bottom: 8px; gap: 4px; }
 }
+
+/* ---------- Your journey ---------- */
+button.score { padding: 0 10px; min-height: 44px; margin-right: -10px; border-radius: 8px; }
+button.score:hover { background: var(--surface-sunken); }
+.rank { position: relative; padding: 26px var(--pad) 22px; color: #fff; background: linear-gradient(90deg,#101528f0 30%,#10152873), url(../img/town.webp) 60% 78% / 150% auto; border-bottom: 3px solid var(--gold); }
+.rank small { color: var(--gold); font-weight: 700; font-size: 14px; }
+.rank h2 { margin: 2px 0 8px; font: italic 900 32px/1.1 var(--display); letter-spacing: -1px; }
+.rank p { margin: 0; max-width: 34ch; font-size: 17px; line-height: 1.45; }
+.rank progress { display: block; width: 100%; height: 10px; margin: 16px 0 12px; border: 0; border-radius: 5px; overflow: hidden; appearance: none; background: #ffffff3d; }
+.rank progress::-webkit-progress-bar { background: #ffffff3d; }
+.rank progress::-webkit-progress-value { background: var(--gold); }
+.rank progress::-moz-progress-bar { background: var(--gold); }
+.rank .rank-note { max-width: none; font-size: 14px; color: #dbe4f7; }
+.journey section + section { margin-top: 32px; }
+.journey h2 { margin: 0 0 4px; font: italic 900 23px/1.2 var(--display); letter-spacing: -.5px; }
+.journey h3 { margin: 20px 0 0; font-size: 15px; color: var(--ochre-ink); }
+.journey section > p { margin: 0 0 12px; color: var(--ink-muted); font-size: 15px; }
+.mark-count { font: 14px var(--mono); letter-spacing: 0; color: var(--ink-muted); white-space: nowrap; }
+.lits { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.stack button.lit { position: relative; isolation: isolate; overflow: hidden; min-height: 104px; padding: 10px; border-radius: 10px; flex-direction: column; align-items: flex-start; justify-content: flex-end; gap: 0; color: #fff; text-align: left; }
+.lit:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.lit:before { content: ""; position: absolute; z-index: -2; inset: 0; background: url(../img/town.webp) var(--cx) var(--cy) / 330% auto; filter: brightness(calc(.4 + .85 * var(--lit))) saturate(calc(.2 + 1.1 * var(--lit))); }
+.lit:last-child:nth-child(odd):before { background-size: 190% auto; }
+.lit:after { content: ""; position: absolute; z-index: -1; inset: 0; background: linear-gradient(transparent 10%,#101528d9 78%); }
+.lit-name { display: flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 700; }
+.lit-name .icon { width: 17px; height: 17px; color: var(--gold); }
+.lit-count { font-size: 13px; font-weight: 400; color: #dbe4f7; }
+.lit i { width: 100%; height: 4px; margin-top: 6px; border-radius: 2px; background: linear-gradient(90deg,var(--gold) calc(100% * var(--lit)),#ffffff47 0); }
+.mark-art { flex: none; display: grid; place-items: center; width: 48px; height: 49px; clip-path: polygon(50% 0,88% 19%,100% 60%,74% 95%,26% 95%,0 60%,12% 19%); background: var(--line); }
+.mark-art > span { display: grid; place-items: center; width: 84%; height: 84%; clip-path: inherit; background: var(--surface-sunken); color: var(--ink-muted); font: 900 15px/1 var(--display); }
+.mark-art svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.mark-art.is-on { background: conic-gradient(#ffe8a0 0 14%,#f4a132 14% 28%,#ffd958 28% 42%,#ca761c 42% 58%,#f3a338 58% 72%,#ffe497 72% 86%,#ffcf4d 86%); }
+.mark-art.is-on > span { background: linear-gradient(145deg,#ffed96,#ffbd30); color: #66331c; }
+.marks, .marks-got { list-style: none; margin: 0; padding: 0; }
+.marks li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 14px; line-height: 1.4; color: var(--ink-muted); }
+.marks li > span:nth-child(2) { flex: 1; }
+.marks b { display: block; font-size: 16px; color: var(--ink); }
+.marks-got { display: grid; grid-template-columns: repeat(3,1fr); gap: 16px 8px; margin-top: 14px; }
+.marks-got li { display: flex; flex-direction: column; align-items: center; text-align: center; line-height: 1.3; font-size: 14px; }
+.marks-got .mark-art { width: 64px; height: 65px; margin-bottom: 6px; font-size: 18px; }
+.marks-got .mark-art > span { font-size: 19px; }
+.marks-got .mark-art svg { width: 30px; height: 30px; }
+.marks-got small { color: var(--ink-muted); font: 13px/1.3 var(--font-body); letter-spacing: 0; text-transform: none; }
+.days { display: grid; grid-template: repeat(7,1fr) / repeat(12,1fr); grid-auto-flow: column; gap: 4px; }
+.days i { height: 18px; border-radius: 4px; background: var(--surface-sunken); box-shadow: inset 0 0 0 1px var(--line); }
+.days .on { background: var(--gold); box-shadow: inset 0 0 0 1px #da9228; }
+.days .later { visibility: hidden; }
+.days .now { outline: 2px solid var(--ink); outline-offset: 1px; }
+.journey .days-key { display: flex; justify-content: space-between; margin: 8px 0 0; font-size: 13px; }
+.mark-new { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 0 0 18px; font-size: 16px; }
