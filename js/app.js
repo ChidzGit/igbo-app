@@ -45,16 +45,18 @@
     chat: svg('<path d="M4 5h11a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H9l-4 3.5V14a2 2 0 0 1-1-1.7V7a2 2 0 0 1 1-2z"/><path d="M19 9h1a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1v3l-3-3h-5"/>'),
     book: svg('<path d="M4 19V5a2 2 0 0 1 2-2h14v16H6a2 2 0 0 0-2 2z"/><path d="M8 7h8"/>')
   };
-  const flagHtml = (full, said) => `<span class="mi-flag text-label" lang="en" title="Waiting for a native speaker to confirm"${full ? "" : ' aria-label="Being checked"'}>⚑${full ? said ? " family answered" : " being checked" : ""}</span>`;
+  const flagHtml = (full, said) => `<span class="mi-flag text-label" lang="en" title="Waiting for a native speaker to confirm"${full ? "" : ' role="img" aria-label="Being checked"'}>⚑${full ? said ? " family answered" : " being checked" : ""}</span>`;
   // Last 7 days as a streak row: a day counts when any XP was earned on it.
   function weekRow() {
     const names = ["S", "M", "T", "W", "T", "F", "S"], t = today();
     let html = "";
+    const active = []; // role="img" hides the dots, so the name lists the days
     for (let i = 6; i >= 0; i--) {
       const d = addDays(t, -i), [y, m, dd] = d.split("-").map(Number), on = (S.xpByDay[d] || 0) > 0;
+      if (on) active.push(new Date(y, m - 1, dd).toLocaleDateString("en-GB", { weekday: "long" }));
       html += `<div class="mi-week-day${on ? " is-on" : ""}${i === 0 ? " is-today" : ""}"><span class="mi-week-dot">${on ? ICON.check : ""}</span><span class="text-caption">${names[new Date(y, m - 1, dd).getDay()]}</span></div>`;
     }
-    return `<div class="mi-week" role="img" aria-label="Active days this week">${html}</div>`;
+    return `<div class="mi-week" role="img" aria-label="Active days this week: ${active.join(", ") || "none"}">${html}</div>`;
   }
 
   // Answer normalising: tone marks are always ignored; dots (ị ọ ụ ṅ) count, but a
@@ -201,7 +203,7 @@
   const famSaid = (it) => /^(yes|diff)$/.test(S.family?.[it.ig]?.v);
   // WordRow: Igbo + flag, English (· section), optional strength meter, speaker.
   function wordRow(it, sub, strength, opens) { // opens: the text is a button for the word's detail view
-    const side = (strength === undefined ? "" : `<span class="mi-strength" title="Strength ${strength}/5" aria-label="Strength ${strength} of 5">${[1, 2, 3, 4, 5].map((n) => `<i class="${n <= strength ? "is-on" : ""}"></i>`).join("")}</span>`) + voiceBtn(it, false);
+    const side = (strength === undefined ? "" : `<span class="mi-strength" role="img" title="Strength ${strength}/5" aria-label="Strength ${strength} of 5">${[1, 2, 3, 4, 5].map((n) => `<i class="${n <= strength ? "is-on" : ""}"></i>`).join("")}</span>`) + voiceBtn(it, false);
     const p = opens ? "span" : "p", main = opens ? `button type="button" data-word="${esc(it._key)}" aria-haspopup="dialog"` : "div";
     return `<div class="mi-word-row"><${main} class="mi-word-row-main"><${p} class="mi-word-row-ig mi-ig text-option">${esc(it.ig)}${it.unsure ? " " + flagHtml(famSaid(it), true) : ""}</${p}><${p} class="mi-word-row-en text-caption">${esc(sub)}</${p}></${opens ? "button" : "div"}><div class="mi-word-row-side">${side}</div></div>`;
   }
@@ -781,7 +783,7 @@
     const longest = (k) => { for (let n = words.length; n; n--) for (let a = Math.max(0, k - n + 1); a <= k; a++) { const p = phrase(a, n); if (p) return p; } return ""; };
     let any = false;
     const html = words.map((w, k) => {
-      if (k === blank) return '<span class="mi-blank" aria-label="blank">&nbsp;</span>';
+      if (k === blank) return '<span class="mi-blank" lang="en" role="img" aria-label="blank">&nbsp;</span>';
       const key = on && longest(k);
       if (key) any = true;
       const word = key ? `<button type="button" class="mi-tap" data-tap="${esc(key)}" aria-haspopup="dialog">${esc(w)}</button>` : esc(w);
@@ -901,7 +903,7 @@
   function bankMarkup(c, label, promptHtml, tokens, decoys, cls) {
     R.state.tokens = tokens; R.state.built = []; R.state.tiles = shuffle([...tokens, ...decoys]);
     return `${c.head(label)}<div class="mi-prompt-word">${promptHtml}</div>
-      <div class="mi-bank-answer${cls}" id="built" aria-label="Your answer"></div>
+      <div class="mi-bank-answer${cls}" id="built" role="group" aria-label="Your answer"></div>
       <div class="mi-bank${cls}">${R.state.tiles.map((t, k) => `<button class="mi-tile text-option" data-t="${k}">${esc(t)}</button>`).join("")}</div>`;
   }
   const mcMarkup = (opts, ig) => `<div class="mi-choices">${opts.map((o, k) => `<button class="mi-choice text-option" aria-pressed="false" data-v="${esc(o)}"><span class="mi-choice-key text-caption" aria-hidden="true">${k + 1}</span><span class="mi-choice-text${ig ? " mi-ig" : ""}">${esc(o)}</span></button>`).join("")}</div>`;
@@ -1478,7 +1480,7 @@
         <div class="mi-prompt-word${hear ? " mi-listen" : ""}">${hear ? listenOnly(it) : enPromptHtml(it.en)}</div>
         <textarea class="mi-input mi-ig text-option" id="answer" placeholder="Type in Igbo…" aria-label="Your answer in Igbo" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
         <p class="mi-input-hint text-caption mi-muted">Use your keyboard; tap a key below for ị ọ ụ ṅ</p>
-        <div class="mi-keys" aria-label="Igbo letters">${["ị", "ọ", "ụ", "ṅ", "Ị", "Ọ", "Ụ", "'"].map((k) => `<button class="mi-key mi-ig text-option" data-k="${k}" aria-label="Insert ${k}">${k}</button>`).join("")}</div>`;
+        <div class="mi-keys" role="group" aria-label="Igbo letters">${["ị", "ọ", "ụ", "ṅ", "Ị", "Ọ", "Ụ", "'"].map((k) => `<button class="mi-key mi-ig text-option" data-k="${k}" aria-label="Insert ${k}">${k}</button>`).join("")}</div>`;
     } else if (ex.type === "bank") {
       const it = ex.item;
       const tokens = it.ig.split(/\s+/).map(cleanTok).filter(Boolean); // lower-case, no final punctuation: no capital giveaway
@@ -2894,7 +2896,7 @@
 
   // BarChart: one column per entry; label under each bar, value in the title.
   function barChart(entries, label) {
-    return `<div class="mi-chart" role="img" aria-label="${esc(label)}">${entries.map(({ pct, title, tick }) => `<div class="mi-chart-col" title="${esc(title)}"><div class="mi-chart-bar${pct > 0 ? "" : " is-empty"}" style="height:${pct}%"></div><span class="text-caption">${esc(tick)}</span></div>`).join("")}</div>`;
+    return `<div class="mi-chart" role="img" aria-label="${esc(label + ": " + entries.map((e) => e.title).join("; "))}">${entries.map(({ pct, title, tick }) => `<div class="mi-chart-col" title="${esc(title)}"><div class="mi-chart-bar${pct > 0 ? "" : " is-empty"}" style="height:${pct}%"></div><span class="text-caption">${esc(tick)}</span></div>`).join("")}</div>`;
   }
 
   function viewDaily() {
@@ -3637,7 +3639,7 @@
         <div class="mi-choices mi-mt-3">${Object.keys(FAM_V).map((v) => `<button class="mi-choice text-option${a?.v === v ? " is-selected" : ""}" data-fv="${v}" ${v === "diff" ? `aria-expanded="${a?.v === v}" aria-controls="fam-diff"` : `aria-pressed="${a?.v === v}"`}>${FAM_V[v]}</button>`).join("")}</div>
         <div id="fam-diff" class="mi-mt-3" ${a?.v === "diff" ? "" : "hidden"}><label class="text-body" for="fam-alt">How do you say it?</label>
           <textarea class="mi-input mi-ig text-option" id="fam-alt" lang="ig" maxlength="200" placeholder="Type in Igbo…" autocomplete="off" autocapitalize="off" spellcheck="false">${esc(a?.alt)}</textarea>
-          <div class="mi-keys" aria-label="Igbo letters">${["ị", "ọ", "ụ", "ṅ", "Ị", "Ọ", "Ụ", "'"].map((k) => `<button class="mi-key mi-ig text-option" data-k="${k}" aria-label="Insert ${k}">${k}</button>`).join("")}</div>
+          <div class="mi-keys" role="group" aria-label="Igbo letters">${["ị", "ọ", "ụ", "ṅ", "Ị", "Ọ", "Ụ", "'"].map((k) => `<button class="mi-key mi-ig text-option" data-k="${k}" aria-label="Insert ${k}">${k}</button>`).join("")}</div>
           <button class="mi-btn mi-btn--block text-button mi-mt-3" id="fam-save">Save and go on</button></div>
         <div class="mi-speak-area">${famStore ? `<h2 class="text-heading">Record how you say it</h2><p class="text-caption mi-muted">Kept on this device only. Never uploaded.</p>
           <button class="mi-mic" id="mic" aria-label="Record">${ICON.mic}</button><p class="text-caption mi-muted" id="mic-status" role="status">Tap the mic, say it, then tap stop.</p>` : `<p class="text-caption mi-muted">This browser can't keep recordings here. Answers still work.</p>`}</div>
