@@ -111,9 +111,25 @@
     player.addEventListener("error", () => handleAudioFail(playToken));
     return player;
   }
-  function stopAudio() { playToken++; playFail = null; dropHooks(); if (player) { try { player.pause(); } catch (e) {} } clearPlaying(); }
+  // "Say it along": the clip three times, each gap as long as the clip. Stopping the audio or playing any other clip ends it.
+  let along = null;
+  function endAlong() { const a = along; along = null; if (a) { clearTimeout(a.timer); a.done(); } }
+  function sayAlong(file, show) { // show(text): what to do now, "" when it is over
+    if (along) return stopAudio();
+    stopAudio();
+    let n = 0;
+    const play = () => {
+      n++; show(`Say it with the speaker: ${n} of 3`);
+      playClip(file, null, false, { along: true, paused: stopAudio, failed: () => { endAlong(); toast("Could not play this sound."); },
+        ended: () => { if (n === 3) return endAlong(); show("Now say it yourself"); along.timer = setTimeout(play, 1000 * (Number.isFinite(player.duration) ? player.duration : 1)); } });
+    };
+    along = { timer: null, done: () => show("") };
+    play();
+  }
+  function stopAudio() { endAlong(); playToken++; playFail = null; dropHooks(); if (player) { try { player.pause(); } catch (e) {} } clearPlaying(); }
   // Optional on = { ended, failed, paused }: called for this clip only, never after stopAudio or another playClip.
   function playClip(file, btn, auto, on, rate = 1) {
+    if (!on?.along) endAlong();
     const p = getPlayer();
     try { p.pause(); } catch (e) {}
     clearPlaying();
@@ -742,7 +758,7 @@
   const INSTR = {
     "mc-ig2en": "Select the correct meaning", "mc-en2ig": "Select the correct Igbo",
     "bank": "Translate this sentence", "type": "Write this in Igbo", "match": "Tap the pairs", "speak": "Speak this sentence",
-    "fill-blank": "Fill in the blank",
+    "recall": "Say this in Igbo", "fill-blank": "Fill in the blank",
     "bank-en": "Write this in English", "listen-tap": "Tap what you hear", "listen-mc": "What did you hear?", "listen-type": "Type what you hear",
     "pattern": "Select the missing word", "next-line": "What comes next?"
   };
@@ -1171,6 +1187,19 @@
     startRun({ mode: "test", sec, lessons, pip: "Test · " + sec.title, queue: buildTest(sec, lessons) });
   }
 
+  // Speaking from memory: a word at strength 3 or more, outside a skill's first level, whose English does not hold the Igbo.
+  const okRecall = (it) => R.level !== "meet" && S.words[it._key]?.s >= 3 && notLetters(it) && wordCount(it.ig) <= 8 && !it.ig.includes("…") && !tellsIgbo(it);
+  // When another learned word could answer the same English: the number of words, and the first letters that tell them apart.
+  function recallHint(it) {
+    const low = (p) => nfc(p.ig).toLowerCase(), rivals = ALL_ITEMS().filter((p) => p._key !== it._key && notLetters(p) && answered(p._key) && enOverlap(p, it)).map(low);
+    if (!rivals.length) return "";
+    const ch = low(it).match(/\P{M}\p{M}*/gu), start = (n) => ch.slice(0, n).join("");
+    let n = 1;
+    while (n < ch.length - 1 && (ch[n - 1] === " " || rivals.some((w) => w.startsWith(start(n))))) n++;
+    const words = wordCount(it.ig);
+    return `Hint: ${words} word${words > 1 ? "s" : ""}${n < ch.length ? `, starting with “${start(n).trim()}”` : ""}`;
+  }
+
   /* ───────────── runner ───────────── */
   let R = null; // current run
   function startRun(opts) {
@@ -1310,6 +1339,16 @@
       const it = ex.item;
       const tokens = it.ig.split(/\s+/).map(cleanTok).filter(Boolean); // lower-case, no final punctuation: no capital giveaway
       body = bankMarkup({ head }, INSTR.bank, enPromptHtml(it.en), tokens, bankDecoys(it, tokens, Math.max(0, Math.min(2, 8 - tokens.length))), " mi-ig"); // 3-8 tiles, 1-2 decoys
+    } else if (ex.type === "speak" && okRecall(ex.item)) {
+      // No Igbo and no clip in the page until the learner has tried (see reveal in bindSpeak).
+      const it = ex.item, hint = recallHint(it), mic = canRecord();
+      R.state.recall = true;
+      body = `${head(INSTR.recall)}
+        <div class="mi-prompt-word">${enPromptHtml(it.en)}</div>${hint ? `<p class="text-gloss mi-muted mi-center">${esc(hint)}</p>` : ""}
+        <div class="mi-speak-area"><button class="mi-mic" id="mic" aria-label="Record"${mic ? "" : " hidden"}>${ICON.mic}</button>
+          <p class="text-caption mi-muted" id="mic-status" role="status">${mic ? "Tap the mic, say it, tap again to stop. Or say it out loud and tap Show me." : "Say it out loud, then tap Show me."}</p></div>
+        <div class="mi-speak-result" id="speak-result" role="group" aria-label="Answer" tabindex="-1"></div>`;
+      foot = `${btn("show-me", "Show me")}<button class="mi-btn mi-btn--secondary mi-btn--block text-button" id="skip-speak">Can't speak now</button>`;
     } else if (ex.type === "speak") {
       const it = ex.item, one = wordCount(it.ig) === 1;
       body = `${head(one ? "Speak this word" : INSTR.speak)}
@@ -1317,6 +1356,7 @@
           <div class="mi-intro-word"><span class="mi-ig text-word">${tapHtml(it)}</span>${listen(it)}</div>
           <p class="mi-intro-gloss text-gloss mi-muted">${esc(it.en)}${flag(it)}</p>
           <p class="mi-hint text-caption mi-muted mi-mt-3">Hear a native speaker first, then record yourself.</p>
+          ${hasAudio(it) ? `<button type="button" class="mi-btn mi-btn--secondary text-button" id="along">Say it along</button><p class="text-caption mi-muted" id="along-status" role="status"></p>` : ""}
         </div>
         <div class="mi-speak-area"><button class="mi-mic" id="mic" aria-label="Record">${ICON.mic}</button>
           <p class="text-caption mi-muted" id="mic-status" role="status">Tap the mic, say the ${one ? "word" : "phrase"}, tap again to stop.</p></div>
@@ -1344,7 +1384,7 @@
     stopAudio();
     bindStep(ex);
     // "Hear it first": auto-play once on new cards and speaking prompts.
-    if (S.autoAudio && (ex.type === "intro" || ex.type === "speak" || ex.type === "mc-lhear" || ex.type === "listen-mc" || ex.type === "listen-tap" || ex.type === "listen-type")) {
+    if (S.autoAudio && !R.state.recall && (ex.type === "intro" || ex.type === "speak" || ex.type === "mc-lhear" || ex.type === "listen-mc" || ex.type === "listen-tap" || ex.type === "listen-type")) {
       const a = audioFor(ex.item), btn = app.querySelector(".mi-runner-body button[data-audio]");
       if (a) setTimeout(() => { if (R && R.queue[R.i] === ex && !R.state.answered && !ex.noAudio) playClip(a.file, btn, true); }, durBase());
     }
@@ -1431,13 +1471,15 @@
   // practice: record and compare only, nothing is scored (a story line you play).
   function bindSpeak(ex, family, practice) {
     const mic = document.getElementById("mic"), status = document.getElementById("mic-status"), out = document.getElementById("speak-result");
+    const recall = !!R.state.recall, showMe = document.getElementById("show-me"), alongBtn = document.getElementById("along");
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     let rec = null, recog = null, chunks = [], heard = [], recording = false, starting = false, disposed = false;
-    let stream = null, autoFailed = !!family || !SR || !S.speakAuto, maxTimer = null, endTimer = null, recSession = 0;
+    let stream = null, autoFailed = !!family || recall || !SR || !S.speakAuto, maxTimer = null, endTimer = null, recSession = 0;
     const clearTimers = () => { clearTimeout(maxTimer); maxTimer = null; clearTimeout(endTimer); endTimer = null; };
     const releaseMic = () => { if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; } };
     const resetMicUi = () => { recording = false; mic.classList.remove("is-recording"); mic.innerHTML = ICON.mic; mic.setAttribute("aria-label", "Record"); };
     (family || R).stopMic = () => {
+      if (along) stopAudio();
       disposed = true; recording = false; recSession++;
       clearTimers();
       if (rec) { rec.onstop = null; rec.onerror = null; try { if (rec.state !== "inactive") rec.stop(); } catch (e) {} rec = null; }
@@ -1459,6 +1501,24 @@
       document.getElementById("sg-yes").onclick = () => submit(true, ex.item.ig);
       document.getElementById("sg-no").onclick = () => submit(false, ex.item.ig);
     };
+    // Speaking from memory: the answer appears once, after the try, and the learner is the judge.
+    const reveal = (playback) => {
+      const it = ex.item, also = [...new Set(sameEnItems(it).filter((p) => p === it || !p.unsure).flatMap((p) => [p.ig, ...(p.alt || [])]))].filter((w) => shown(w) !== shown(it.ig));
+      mic.parentElement.remove(); showMe.remove();
+      out.innerHTML = `<div class="mi-card mi-intro"><div class="mi-intro-word"><span class="mi-ig text-word">${esc(it.ig)}</span>${playback ? "" : speakerBtn(it, true)}</div>
+          <p class="mi-intro-gloss text-gloss mi-muted">${esc(it.en)}${it.unsure ? flagHtml(true) : ""}</p>
+          ${also.length ? `<p class="text-caption mi-muted">Also right: <span class="mi-ig">${also.map(esc).join(" / ")}</span></p>` : ""}</div>
+        <div class="mi-mt-3">${playback}</div><p class="text-gloss mi-center">Did you say it?</p>
+        <div class="mi-btnrow"><button class="mi-btn mi-btn--secondary text-button" id="sg-no">Not yet</button><button class="mi-btn text-button" id="sg-yes">I said it</button></div>`;
+      document.getElementById("sg-yes").onclick = () => submit(true, it.ig);
+      document.getElementById("sg-no").onclick = () => submit(false, it.ig);
+      out.focus();
+    };
+    if (showMe) showMe.onclick = () => { if (recording) return mic.onclick(); recSession++; reveal(""); }; // a mic request still open is dropped
+    if (alongBtn) alongBtn.onclick = () => {
+      if (recording || starting) return;
+      sayAlong(audioFor(ex.item).file, (text) => { alongBtn.textContent = text ? "Stop" : "Say it along"; document.getElementById("along-status").textContent = text; });
+    };
     const finish = (errNote) => {
       clearTimers();
       releaseMic();
@@ -1466,6 +1526,7 @@
       resetMicUi();
       const mime = rec?.mimeType || "";
       rec = null;
+      if (errNote && recall) { status.textContent = "Recording didn't work. Say it out loud, then tap Show me."; return; }
       if (errNote) { status.textContent = "Tap the mic to try again."; return selfGrade(errNote); }
       if (family) return chunks.length ? family.done(new Blob(chunks, { type: mime })) : family.failed();
       // Original / You: two SpeakerButtons instead of a native <audio controls> bar.
@@ -1485,6 +1546,7 @@
         document.getElementById("self").onclick = () => selfGrade("", playback);
         return;
       }
+      if (recall) return reveal(playback);
       status.textContent = "";
       selfGrade(playback ? "Play yourself back:" : "", playback);
     };
@@ -1528,6 +1590,8 @@
       } catch (e) {
         releaseMic();
         rec = null;
+        if (session !== recSession) return; // left or revealed meanwhile
+        if (recall) { mic.hidden = true; status.textContent = "Microphone isn't available here. Say it out loud, then tap Show me."; showMe.focus(); return; }
         status.textContent = "";
         return selfGrade("Microphone isn't available here (check the browser's mic permission). Say it out loud anyway!");
       } finally {
@@ -1562,6 +1626,7 @@
   function submit(ok, solution, almost) {
     if (R.state.answered) return;
     R.state.answered = true;
+    if (along) stopAudio();
     closeMeaning();
     const ex = R.queue[R.i];
     const firstAttempt = !ex.answeredOnce;
@@ -2300,14 +2365,14 @@
     failed: ["Sound unavailable", "Check your connection and try this turn again."]
   };
 
+  const bareWords = (s) => plain(String(s).replace(/[^\p{L}\p{M}]+/gu, " "));
+  const tellsIgbo = (it) => [it.ig, ...(it.alt || [])].some((w) => inWords(bareWords(it.en), bareWords(w)));
   // Confirmed path phrases with a real recording, under the spelling that was recorded. Not those whose English holds the Igbo: recall would show the answer.
   function listenPool() {
-    const bare = (s) => plain(String(s).replace(/[^\p{L}\p{M}]+/gu, " "));
-    const told = (it) => [it.ig, ...(it.alt || [])].some((w) => inWords(bare(it.en), bare(w)));
     return shuffle(path.flatMap((sec) => sec.lessons.filter((l) => l.type !== "letters").flatMap((l) => l.items))).flatMap((it) => {
       const clip = !it.unsure && audioFor(it);
       const ig = clip && [it.ig, ...(it.alt || [])].find((w) => audioExact[nfc(w)] === clip);
-      return !clip || /…|\.\.\./.test(it.ig + ig + it.en) || told(it) ? [] : [{ key: it._key, ig, en: it.en, file: clip.file, sec: it._ctx.sec }];
+      return !clip || /…|\.\.\./.test(it.ig + ig + it.en) || tellsIgbo(it) ? [] : [{ key: it._key, ig, en: it.en, file: clip.file, sec: it._ctx.sec }];
     });
   }
   // Five phrases to practise and three to revisit, or six in all when there is little to revisit. Empty when even six are not there.
@@ -3402,6 +3467,6 @@
     if (!document.hidden && syncFromStorage()) onExternalSync();
   });
   window.addEventListener("pagehide", interruptListen);
-  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { tapHtml, meaningHtml, learnedItems, listenPool, planListen, startListen, listenAct, leaveRun, playClip, stopAudio, units, nextSkill, okState, typedGrade, grade, save, liveStreak, markActive, finishRun, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, buildReview, buildLesson, altType, submit, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx, dlgTf, plain, enOverlap, numVal, picOpts, picClash, PIC_CLASH, wordRank, examplesFor, learnedWords, dueWords, roundPool, buildRound, startRound, renderRoute, buildTest, startTest, PHRASEBOOK, phraseItems, famList, famText, famFile, partQueue, partRoles, partClash, itemForIg, startRush, beginRush, rushPool, rushQuestion, rushScore, answerRush, okListenType, startRun, renderStep, metWords, tomorrowLine, sayPhrase });
+  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { tapHtml, meaningHtml, learnedItems, listenPool, planListen, startListen, listenAct, leaveRun, playClip, stopAudio, units, nextSkill, okState, typedGrade, grade, save, liveStreak, markActive, finishRun, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, buildReview, buildLesson, altType, submit, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx, dlgTf, plain, enOverlap, numVal, picOpts, picClash, PIC_CLASH, wordRank, examplesFor, learnedWords, dueWords, roundPool, buildRound, startRound, renderRoute, buildTest, startTest, PHRASEBOOK, phraseItems, famList, famText, famFile, partQueue, partRoles, partClash, itemForIg, startRush, beginRush, rushPool, rushQuestion, rushScore, answerRush, okListenType, startRun, renderStep, metWords, tomorrowLine, sayPhrase, recallHint });
   renderRoute();
 })();
