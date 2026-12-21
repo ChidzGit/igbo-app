@@ -2079,6 +2079,7 @@
   // In-page yes/no (no window.confirm). Reuses the sheet slot, so Escape, Tab trapping and focus return already work.
   function confirmBox(title, text, okLabel, onOk) {
     closeSheet(true);
+    const trigger = document.activeElement;
     const el = document.createElement("div");
     el.className = "mi-pop";
     el.innerHTML = `<div class="mi-pop-scrim" data-close></div><div class="mi-pop-card" role="alertdialog" aria-modal="true" aria-labelledby="cf-t">
@@ -2086,7 +2087,7 @@
       <button class="mi-btn mi-btn--block text-button" id="cf-ok">${esc(okLabel)}</button>
       <button class="mi-btn mi-btn--secondary mi-btn--block text-button" data-close>Cancel</button></div>`;
     document.body.appendChild(el);
-    sheetEl = el; sheetTrigger = null;
+    sheetEl = el; sheetTrigger = trigger;
     el.querySelectorAll("[data-close]").forEach((b) => b.onclick = () => closeSheet());
     document.getElementById("cf-ok").onclick = () => { closeSheet(true); onOk(); };
     document.getElementById("cf-ok").focus();
