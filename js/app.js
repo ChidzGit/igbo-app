@@ -673,7 +673,7 @@
   // Igbo text to read -> HTML where each word with a meaning is a button. it: an item, or { ig } for other text.
   // blank: place of a word left out; hl(k): words to highlight. A phrase never reaches over the blank, a comma or a full stop.
   function tapHtml(it, { blank = -1, hl } = {}) {
-    const words = it.ig.trim().split(/\s+/), keys = words.map((w, k) => k === blank ? "" : strictKey(w)), on = canTap && (!it._ctx || notLetters(it));
+    const words = it.ig.trim().split(/\s+/), keys = words.map((w, k) => k === blank ? "" : strictKey(w)), on = canTap && (R?.mode !== "test" || R.state.answered) && (!it._ctx || notLetters(it));
     const phrase = (a, n) => { const p = keys.slice(a, a + n); return p.length === n && p.every(Boolean) && words.slice(a, a + n - 1).every((w) => /[\p{L}\p{M}'’-]$/u.test(w)) && glossFor(p.join(" ")) ? p.join(" ") : ""; };
     const longest = (k) => { for (let n = words.length; n; n--) for (let a = Math.max(0, k - n + 1); a <= k; a++) { const p = phrase(a, n); if (p) return p; } return ""; };
     let any = false;
@@ -1134,6 +1134,25 @@
   function startRound(kind, dueOnly) { startRun({ mode: "practice", round: kind, queue: buildRound(kind, dueOnly) }); }
   const oneKind = () => !!R.round && R.round !== "mixed"; // listen, speak and write rounds keep their type
 
+  // "I know this: test me". The one deliberate exception to "show, then ask": the learner says they know these words, so there are no cards.
+  // Up to CAP questions, taken from each lesson in turn; items still being checked are asked last. No word is saved until the test is passed (finishRun).
+  function buildTest(sec, lessons) {
+    const decks = lessons.map((l) => shuffle(l.items).sort((a, b) => !!a.unsure - !!b.unsure)), items = [];
+    for (let k = 0; items.length < CAP && decks.some((d) => d[k]); k++) items.push(...shuffle(decks.filter((d) => d[k])).map((d) => d[k]));
+    const n = { "mc-ig2en": 0, "mc-en2ig": 0, "listen-mc": 0 };
+    let last = "";
+    return shuffle(items.slice(0, CAP)).map((it) => {
+      const fits = Object.keys(n).filter((t) => t === "mc-ig2en" || (t === "listen-mc" ? okListenMc(it) : notLetters(it) && wordCount(it.ig) <= 8));
+      last = shuffle(fits).sort((a, b) => (a === last) - (b === last) || n[a] - n[b])[0];
+      n[last]++;
+      return mk(last, it, sec, it._ctx.les);
+    });
+  }
+  function startTest(sec) {
+    const lessons = sec.lessons.filter((l) => !S.completed[l.id]);
+    startRun({ mode: "test", sec, lessons, pip: "Test · " + sec.title, queue: buildTest(sec, lessons) });
+  }
+
   /* ───────────── runner ───────────── */
   let R = null; // current run
   function startRun(opts) {
@@ -1153,7 +1172,7 @@
     if (R?.mode === "listen") {
       if (LISTEN_STEPS[R.phase]) { holdListen("paused"); return false; } // Back pauses first, then leaves
       endListen();
-    } else if (R && (R.i > 0 || R.state.answered) && !confirm("Quit? Your progress in this lesson will be lost.")) return false;
+    } else if (R && (R.i > 0 || R.state.answered) && !confirm(R.mode === "test" ? "Leave the test? Your lessons stay as they are." : "Quit? Your progress in this lesson will be lost.")) return false;
     R?.stopMic?.();
     R = null;
     return true;
@@ -1516,15 +1535,15 @@
     R.answered++;
     if (ok) R.correct++; else R.wrong++;
     if (ok && ex.prev) R.carryOk.add(ex.item._key);
-    // Mistakes (not in the daily test, which is scored once): re-asked 4-6 exercises later as a DIFFERENT type,
+    // Mistakes (not in the daily test or a unit test, which are scored once): re-asked 4-6 exercises later as a DIFFERENT type,
     // then again at the end of the level as PREVIOUS MISTAKE (see renderStep), and carried to the next level.
-    if (!ok && R.mode !== "daily" && R.mode !== "dialogue" && firstAttempt && !ex.reviewEx && !ex.extra) {
+    if (!ok && R.mode !== "daily" && R.mode !== "test" && R.mode !== "dialogue" && firstAttempt && !ex.reviewEx && !ex.extra) {
       if (!R.failed.some((f) => f.item === ex.item)) R.failed.push(ex);
       const at = Math.min(R.queue.length, R.i + 1 + 4 + Math.floor(Math.random() * 3));
       R.queue.splice(at, 0, { type: oneKind() ? ex.type : altType(ex), item: ex.item, lesson: ex.lesson, letters: ex.letters, no: ex.no, reask: true, extra: true });
     }
     if (!ok) R.missed.set(ex.item._key, ex.item);
-    if (R.mode === "daily") R.firstTry[R.i] = ok;
+    if (R.mode === "daily" || R.mode === "test") R.firstTry[R.i] = ok;
 
     app.querySelectorAll(".mi-choices .mi-choice").forEach((b) => {
       b.disabled = true;
@@ -1554,7 +1573,7 @@
     const cont = document.getElementById("cont");
     cont.focus();
     cont.onclick = () => { R.i++; renderStep(); };
-    save(() => grade(ex.item._key, ok, R.state.looked));
+    if (R.mode !== "test") save(() => grade(ex.item._key, ok, R.state.looked)); // a test saves its words only when passed
   }
 
   function finishRun() {
@@ -1564,7 +1583,7 @@
     const scored = r.answered || 1;
     const acc = Math.round((r.correct / scored) * 100);
     let xp = 0, title = "Lesson complete!", extra = "", unlocked = "", levelLine = "", nextKey = null, nextX = null;
-    const perfect = r.wrong === 0 && r.answered > 0;
+    const perfect = r.wrong === 0 && r.answered > 0, failed = r.mode === "test" && acc < 80;
     if (r.mode === "lesson" && r.level) {
       // Level result: stored per level KEY so it survives a switch from 3 to 5 levels per skill.
       const fx = findLesson(r.lessonId), les = fx.les, keys = levelsFor(les), rec = levelRec(les.id);
@@ -1605,6 +1624,25 @@
         xp = prev.n ? 5 : 15; title = "Story complete!"; extra = r.answered ? `${r.correct} of ${r.answered} questions right.` : "";
       } else { xp = prev.n ? 5 : 10; title = "Practice done!"; extra = "Your weakest words got extra attention."; }
       S.nodes[nd.id] = rec;
+    } else if (r.mode === "test") {
+      const left = r.lessons.filter((l) => !S.completed[l.id]); // read now: another tab may have finished some
+      extra = `You got ${r.correct} of ${r.answered} right.`;
+      if (failed) {
+        title = "Good try!"; extra += " You need 80% to skip these lessons. Nothing was lost, and the lessons will teach you the rest.";
+        if (left.length) { nextX = findLesson(left[0].id); nextKey = nodeProgress(left[0]).next; }
+      } else {
+        title = "You passed!"; xp = left.length ? 20 : 0;
+        Object.entries(r.firstTry).forEach(([k, ok]) => grade(r.queue[k].item._key, ok));
+        left.forEach((les) => {
+          const rec = levelRec(les.id);
+          levelsFor(les).forEach((k) => { rec.r[k] ||= { acc, best: acc, n: 1, date: today() }; }); // levels already done keep their records
+          rec.carry = [...new Set([...(rec.carry || []), ...les.items.map((it) => it._key).filter((k) => r.missed.has(k))])];
+          S.completed[les.id] = { times: 1, best: acc, date: today() };
+          // A word never asked has no record, so review shows its card first. One left at seen 0 (card seen, never answered) would stay out of review.
+          les.items.forEach((it) => { const w = S.words[it._key]; if (w && !w.seen) Object.assign(w, { seen: 1, due: today() }); });
+        });
+        extra += ` ${left.length} lesson${left.length === 1 ? "" : "s"} marked as done. Words you missed or were not asked will come up in your daily test.`;
+      }
     } else if (r.mode === "daily") {
       const right = Object.values(r.firstTry).filter(Boolean).length;
       const total = Object.keys(r.firstTry).length;
@@ -1621,14 +1659,14 @@
     if (r.mode === "lesson" && !r.level && acc < 90) title = acc >= 60 ? "Good effort!" : "Keep going!";
     else if (r.level && perfect) title = "Perfect lesson!";
     else if (r.level && acc < 60) title = "Level done — keep going!";
-    const cheer = perfect ? "No mistakes at all. Ezigbo ọrụ!" : acc >= 90 ? "Ezigbo ọrụ — great work." : acc >= 60 ? "Jisie ike — keep it up." : "Mistakes come back for practice. Ị ga-eme ya!";
+    const cheer = failed ? "" : perfect ? "No mistakes at all. Ezigbo ọrụ!" : acc >= 90 ? "Ezigbo ọrụ — great work." : acc >= 60 ? "Jisie ike — keep it up." : "Mistakes come back for practice. Ị ga-eme ya!";
     // Key-word recap: the lesson's items, or every word met in a daily/practice round.
     const seen = new Set(), words = [];
     const les = r.mode === "lesson" ? findLesson(r.lessonId) : null;
     (les ? les.les.items : r.queue.flatMap((q) => q.item ? [q.item] : (q.items || []))).forEach((it) => { if (!seen.has(it._key)) { seen.add(it._key); words.push(it); } });
-    const streak = liveStreak(), missed = [...r.missed.values()];
-    const sec = les?.sec || units.get(r.node?.unitId);
     const more = r.mode === "daily" || r.mode === "practice" ? Math.min(DAILY_LEN, dueWords().length) : 0;
+    const streak = liveStreak(), missed = failed ? [] : [...r.missed.values()]; // after a failed test the lessons teach these words first
+    const sec = les?.sec || r.sec || units.get(r.node?.unitId);
     const context = [placeFor(sec?.id)?.name, les?.les.title || sec?.title].filter(Boolean).map(esc).join(" &nbsp; / &nbsp; ");
     document.body.classList.add("results");
     app.className = "";
@@ -1647,7 +1685,7 @@
       </div>
       <p class="streak">${icon("fire")}${streak}-day streak</p>${weekRow()}
       ${unlocked ? `<p class="mi-unlocked text-body"><b>Next lesson unlocked:</b> ${esc(unlocked)}</p>` : ""}
-      ${nextKey ? `<button class="gold" id="next-level">Next: Level ${nodeProgress(nextX.les).keys.indexOf(nextKey) + 1} · ${esc(levelName(nextKey))}${icon("go")}</button>` : ""}
+      ${nextKey ? `<button class="gold" id="next-level">${failed ? "Start the lessons" : `Next: Level ${nodeProgress(nextX.les).keys.indexOf(nextKey) + 1} · ${esc(levelName(nextKey))}`}${icon("go")}</button>` : ""}
       ${more ? `<button class="gold" id="review-more">Review ${more} more${icon("go")}</button>` : ""}
       <button class="${nextKey || more ? "wide" : "gold"}" id="done">${nextKey ? "Back to the town" : "Continue"}</button>
       <p class="text-gloss mi-muted">${esc(cheer)}${extra ? " " + esc(extra) : ""}</p>
@@ -1851,8 +1889,10 @@
     if (n.kind === "skill") {
       const np = nodeProgress(n.les);
       kind = "Lesson · " + sec.title; title = n.les.title;
-      if (st.locked) meta = `<p class="text-gloss">${esc(st.why)}</p>`;
-      else {
+      if (st.locked) {
+        meta = `<p class="text-gloss">${esc(st.why)} If you know this unit already, take a test to skip its lessons.</p>`;
+        btns = '<button class="mi-btn mi-btn--block text-button" id="pop-test">I know this: test me</button>';
+      } else {
         meta = `<p class="text-gloss"><b>${np.complete ? "All " + np.total + " levels complete" : "Level " + Math.min(np.done + 1, np.total) + " of " + np.total + (np.next ? " · " + esc(levelName(np.next)) : "")}</b></p>
           <div class="mi-level-prog">${levelMarks(n.les)}<span class="text-caption mi-muted">${n.les.items.length} ${n.les.type === "letters" ? "letters" : "words & phrases"}</span></div>`;
         btns = `<button class="mi-btn mi-btn--block text-button" id="pop-go">${np.next ? (np.done ? "Continue" : "Start") : "Practise"}${icon("go")}</button>`;
@@ -1887,9 +1927,10 @@
       closeSheet(true);
       if (n.kind === "skill") playSkill(findLesson(n.id)); else startNode(n);
     };
+    if (q("pop-test")) q("pop-test").onclick = () => { closeSheet(true); startTest(sec); };
     if (q("pop-words")) q("pop-words").onclick = () => { closeSheet(true); go("lesson-" + n.id); };
     el.querySelectorAll("[data-lv]").forEach((b) => b.onclick = () => { closeSheet(true); startLevel(findLesson(n.id), b.dataset.lv); });
-    (q("pop-go") || q("pop-guide")).focus();
+    (q("pop-go") || q("pop-test") || q("pop-guide")).focus();
   }
   document.addEventListener("keydown", (e) => {
     if (!sheetEl) return;
@@ -2064,6 +2105,7 @@
           <div class="unit-meta"><span class="mi-ig" lang="ig">${esc(sec.igTitle)}</span> ${count}/${sec.lessons.length} lessons</div>
           <div class="goal"><p>${esc(guideFor(id)?.goal || sec.description)}</p><button class="guide" data-guide="${id}" aria-label="Guidebook for ${esc(sec.title)}">${icon("book")}Guidebook</button></div>
           ${listenBtn(sec, "listen-row")}
+          ${complete(sec) ? "" : `<button class="listen-row" data-test="${id}">${icon("spark")}<span>I know this: test me<small>Skip ahead</small></span>${icon("right")}</button>`}
           ${list}</div></details>`;
     }
     const course = (s) => {
@@ -2081,6 +2123,7 @@
       <p class="text-caption mi-muted mi-center">Every unit’s first lesson is open. Jump into any topic you like.</p></div>`;
     document.getElementById("back").onclick = () => backTo(place ? "choose" : "home", { place: place?.id });
     app.querySelectorAll("[data-guide]").forEach((b) => b.onclick = () => openGuide(b.dataset.guide));
+    app.querySelectorAll("[data-test]").forEach((b) => b.onclick = () => startTest(units.get(b.dataset.test)));
     app.querySelectorAll("[data-node]").forEach((b) => b.onclick = () => {
       remember();
       history.pushState({ ...history.state, sheet: b.dataset.node }, "");
@@ -2800,6 +2843,6 @@
     if (!document.hidden && syncFromStorage()) onExternalSync();
   });
   window.addEventListener("pagehide", interruptListen);
-  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { tapHtml, meaningHtml, learnedItems, listenPool, planListen, startListen, listenAct, leaveRun, playClip, stopAudio, units, nextSkill, okState, typedGrade, grade, save, liveStreak, markActive, finishRun, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, buildReview, buildLesson, altType, submit, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx, dlgTf, plain, enOverlap, numVal, picOpts, picClash, PIC_CLASH, wordRank, examplesFor, learnedWords, dueWords, roundPool, buildRound, startRound, renderRoute });
+  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { tapHtml, meaningHtml, learnedItems, listenPool, planListen, startListen, listenAct, leaveRun, playClip, stopAudio, units, nextSkill, okState, typedGrade, grade, save, liveStreak, markActive, finishRun, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, buildReview, buildLesson, altType, submit, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx, dlgTf, plain, enOverlap, numVal, picOpts, picClash, PIC_CLASH, wordRank, examplesFor, learnedWords, dueWords, roundPool, buildRound, startRound, renderRoute, buildTest, startTest });
   renderRoute();
 })();
