@@ -721,6 +721,40 @@ test("phrasebook: every phrase exists, no situation is empty or repeats one, unc
   }));
 });
 
+test("say it for real: learned, checked phrases only; one a week that stays put; XP once a week; saved field checked", () => {
+  const empty = { xp: 0, completed: {}, words: {} }, rec = { times: 1, best: 90, date: "2026-12-01" }, mon = "2026-12-21", sun = "2026-12-27", next = "2026-12-28";
+  const at = (d, day) => load({ [KEY]: JSON.stringify({ ...empty, ...d }) }, null, { now: day + "T10:00:00" }), saved = (t) => JSON.parse(t.ls[KEY]);
+  const some = { completed: { "greet-hello": rec } }, all = { completed: Object.fromEntries(lessons.map((l) => [l.id, rec])) };
+  assert.strictEqual(at({}, mon).dbg.mission(), null, "hidden for a new learner");
+  assert.strictEqual(at({}, mon).dbg.swapMission(), true); assert.ok(!("mission" in at({}, mon).dbg.S));
+  const few = at(some, mon).dbg, hello = lessons.find((l) => l.id === "greet-hello").items;
+  assert.ok(few.missionPool().length >= 3 && few.missionPool().every((it) => hello.some((h) => h.ig === it.ig)), "only what was learned");
+  const full = at(all, mon).dbg.missionPool();
+  assert.ok(full.length > 30 && full.every((it) => !it.unsure) && new Set(full.map((it) => it.ig)).size === full.length);
+  // The phrase shown holds all week, also when more lessons are finished; without a saved one it is the same each time.
+  const t = at(some, mon), first = json(t.dbg.mission());
+  assert.deepStrictEqual(first, json(at(some, sun).dbg.mission())); assert.strictEqual(first.week, mon);
+  const kept = at({ ...all, mission: first }, sun).dbg; assert.strictEqual(kept.mission().ig, first.ig);
+  t.dbg.swapMission(); const second = saved(t).mission; assert.notStrictEqual(second.ig, first.ig);
+  assert.deepStrictEqual(json(at({ ...some, mission: second }, sun).dbg.mission()), second, "a swap stays");
+  // Said: XP and the streak once, also from another tab or a week-old screen; no swap afterwards.
+  t.dbg.saidMission(second.ig); t.dbg.saidMission(first.ig); t.dbg.swapMission();
+  assert.strictEqual(saved(t).xp, 5); assert.strictEqual(saved(t).streak, 1); assert.deepStrictEqual(saved(t).mission, { week: mon, ig: second.ig, used: [second.ig], said: true });
+  const early = at(saved(t), "2026-12-20"); early.dbg.saidMission(first.ig); assert.strictEqual(saved(early).xp, 5, "a time zone change gives no second one");
+  // Next week: a phrase never said comes first; once all were said, the one said longest ago.
+  const later = at(saved(t), next); assert.ok(!later.dbg.mission().said && later.dbg.mission().ig !== second.ig);
+  later.dbg.saidMission(later.dbg.mission().ig); assert.strictEqual(saved(later).xp, 10); assert.strictEqual(saved(later).mission.used.length, 2);
+  const igs = few.missionPool().map((it) => it.ig).reverse();
+  assert.strictEqual(at({ ...some, mission: { week: mon, ig: igs[0], used: igs } }, next).dbg.mission().ig, igs[0]);
+  const long = at({ ...some, mission: { week: "2026-12-14", ig: "x", used: Array.from({ length: 200 }, (_, i) => "w" + i) } }, mon); long.dbg.saidMission(first.ig);
+  assert.strictEqual(saved(long).mission.used.length, 200); assert.ok(dbg.okState(saved(long)));
+  assert.strictEqual(at({ ...some, mission: { week: mon, ig: "constructor", used: [], said: true } }, mon).dbg.mission(), null, "a phrase that is gone");
+  const good = { week: mon, ig: "Ndewo", used: ["Ndewo"], said: true, how: "fixed" };
+  assert.ok(dbg.okState({ ...empty, mission: good }));
+  [null, [], "x", {}, { ...good, week: "<b>" }, { ...good, ig: 5 }, { ...good, ig: "x".repeat(201) }, { ...good, used: "x" }, { ...good, used: [5] }, { ...good, used: Array(201).fill("a") }, { ...good, said: 1 }, { ...good, how: "<i>" }]
+    .forEach((mission) => assert.ok(!dbg.okState({ ...empty, mission }), "should reject " + JSON.stringify(mission)));
+});
+
 test("Got it on a helper or sentence card saves it as shown, and never changes a record", () => {
   const next = { focus() {} }, id = "intro-iam", mine = lessons.find((l) => l.id === id), twoWords = { s: 3, seen: 5, wrong: 1, last: "2026-12-01", due: "2026-12-08" };
   const saved = { xp: 10, completed: {}, words: { ["nwoke"]: twoWords, [mine.items[1].ig]: twoWords } };
