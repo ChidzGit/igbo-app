@@ -2516,6 +2516,7 @@
     const nUnsure = rows.filter(({ it }) => it.unsure).length;
     const chip = (id, label) => `<button class="mi-chip text-caption" aria-pressed="${wordFilter === id}" data-f="${id}">${label}</button>`;
     app.innerHTML = `<h1 class="text-title">Words</h1>
+      <button class="mi-link text-button" data-route="phrasebook">${ICON.chat}Phrasebook: what to say with family</button>
       <div class="mi-stat-tiles">
         <div class="mi-stat-tile mi-stat-tile--acc"><b class="text-heading">${nLearned}</b><span class="text-caption mi-muted">Learned</span></div>
         <div class="mi-stat-tile"><b class="text-heading">${nWeak}</b><span class="text-caption mi-muted">Weak</span></div>
@@ -2564,6 +2565,8 @@
     let backup = null; try { backup = localStorage.getItem(BACKUP_KEY); } catch (e) { /* storage blocked */ }
     const backupData = parseState(backup);
     app.innerHTML = `<h1 class="text-title">More</h1>
+      <div class="mi-card"><h2 class="text-heading">${ICON.chat}Phrasebook</h2><p class="text-gloss">Ready phrases for being with family, to say, hear or show.</p>
+        <button class="mi-btn mi-btn--block text-button" data-route="phrasebook">Open the phrasebook</button></div>
       <div class="mi-card"><h2 class="text-heading">Your progress</h2>
         <p class="text-body">${S.xp} XP · ${liveStreak()}-day streak · ${Object.keys(S.completed).length}/${allLessons.length} lessons · ${learned}/${total} words</p>
         ${barChart(days.map((d) => ({ pct: ((S.xpByDay[d] || 0) / max) * 100, title: `${d}: ${S.xpByDay[d] || 0} XP`, tick: d.slice(8) })), "XP earned per day, last 14 days")}
@@ -2712,6 +2715,78 @@
     app.querySelectorAll("[data-practise]").forEach((b) => b.onclick = () => { stopAudio(); const x = findLesson(b.dataset.practise); if (x) startRun({ mode: "lesson", lessonId: x.les.id, queue: buildLesson(x.sec, x.les, { quiz: true }) }); });
   }
 
+  /* ───────────── Phrasebook: ready phrases by situation, for using with family ───────────── */
+  // Each entry is the exact `ig` of an existing item or sentence, looked up at run time. Viewing saves nothing.
+  const PHRASEBOOK = [
+    { id: "greet", title: "Greeting elders",
+      say: ["Ndewo", "Ụtụtụ ọma", "Ehihie ọma", "Mgbede ọma", "Ị bọọla chi?", "Ndewo, kedụ ka ị mere?", "Adị m mma", "Adị m mma, daalụ", "Daalụ", "Ị meela"],
+      hear: ["Nnọọ", "Kedụ ka ị mere?", "Ị bọọla chi?", "Bata n'ime ụlọ", "Nnọọ n'ime obodo anyị", "Chineke gọzie gị", "Ị dịkwa mma?", "Oga diri gị, nwa m"] },
+    { id: "family", title: "Meeting family",
+      say: ["Kedụ aha gị?", "Aha m bụ Ada", "E si m England", "Ana m asụ ntakịrị Igbo", "Nke a bụ nne m", "Nke a bụ nna m", "Nke a bụ di m", "Nke a bụ nwunye m", "Ezinaụlọ m dị mma", "Ọ dị m ụtọ ịhụ gị"] },
+    { id: "table", title: "At the table",
+      say: ["Daalụ", "Nri a dị ụtọ", "Ọ dị ụtọ", "Nri a tọrọ ụtọ", "Biko, nye m mmiri", "Achọrọ m mmiri", "Agụụ na-agụ m", "Ee", "Mba", "Afọ ejuola m"],
+      hear: ["Bịa rie nri", "Ị chọrọ mmiri?", "Ị chọrọ anụ?", "Kedụ mmanya ị chọrọ?", "Rie nke ọma", "nọdụ ala", "Biko, nọdụ ala", "Bịa ṅụọ mmiri"] },
+    { id: "thanks", title: "Thanks and sorry",
+      say: ["Daalụ", "Ị meela", "Daalụ nke ukwuu", "Biko", "Ndo", "Gbaghara m", "Biko, gbaghara m", "Nsogbu adịghị", "Jisie ike"] },
+    { id: "wishes", title: "Christmas and good wishes",
+      say: ["Ekene Ekeresimesi", "Ekene afọ ọhụụ", "Ekene ncheta ọmụmụ", "Ya gaziere gị", "Chineke gọzie gị", "Gbakee ngwa ngwa", "Ị nwaka!", "Mma mma nụ!", "Chukwu alụka!"] },
+    { id: "leave", title: "Leaving",
+      say: ["Ka ọ dị", "Ka chi foo", "Ka ọ dị echi", "Ka ọmesịa", "Daalụ", "Ijeọma", "Ya gaziere gị", "Ka Chineke nọnyere gị"] },
+    { id: "understand", title: "I don't understand",
+      say: ["Aghọtaghị m", "Biko kwuo ya ọzọ", "Biko jiri nwayọ kwuo okwu", "Ana m asụ ntakịrị Igbo", "Ị na-asụ Bekee?", "Ana m asụ Bekee", "Amaghị m", "Biko detuo ya", "Aghọtara m", "Gịnị ka a na-akpọ 'water' n'Igbo?"] },
+    { id: "ask", title: "Asking questions and help",
+      say: ["Ebee ka ụlọ mposi dị?", "Gịnị bụ nke a?", "Kedụ aha gị?", "Biko chere", "Nyere m aka!", "Ahụ adịghị m mma", "Gịnị?", "Ebee?", "Onye?", "Olee mgbe?", "Ị ga-enyere m aka?", "Biko, chetụ"] }
+  ];
+  const phraseRank = (it) => (it.unsure ? 2 : audioFor(it) ? 0 : 1); // checked and recorded first
+  const phraseItems = (keys) => (keys || []).map((k) => itemIndex[k]?.item).filter(Boolean).sort((a, b) => phraseRank(a) - phraseRank(b));
+  const backBtn = (to) => { document.getElementById("back").onclick = () => backTo(to); };
+  function viewPhrasebook() {
+    app.innerHTML = `<button class="mi-link text-button" id="back">${ICON.back}Back</button>
+      <h1 class="text-title">Phrasebook</h1><p class="text-gloss">What do you need to say?</p>
+      <div class="mi-pb-grid">${PHRASEBOOK.map((p) => `<button type="button" class="mi-btn mi-btn--secondary text-option" data-route="phrases-${p.id}">${esc(p.title)}</button>`).join("")}</div>`;
+    backBtn("more");
+    // Fetching a clip once makes the service worker keep it, so the phrasebook then works offline.
+    if (navigator.serviceWorker?.controller) PHRASEBOOK.flatMap((p) => phraseItems(p.say.concat(p.hear || []))).forEach((it) => { const a = audioFor(it); if (a) fetch(a.file).catch(() => {}); });
+  }
+  function viewPhrases(p) {
+    const list = [];
+    const row = (it) => {
+      const i = list.push(it) - 1, a = audioFor(it);
+      return `<li class="mi-card mi-phrase"><p class="text-title">${esc(it.en)}</p><p class="mi-ig text-option" lang="ig">${esc(it.ig)}${it.unsure ? " " + flagHtml(true) : ""}</p>
+        ${it.note ? `<p class="text-caption mi-muted">${esc(it.note)}</p>` : ""}
+        ${a ? `<p class="text-caption mi-muted" data-net="${i}" hidden>Sound needs the internet the first time.</p>` : `<p class="text-caption mi-muted">No recording yet. The grey speaker needs the internet.</p>`}
+        <div class="mi-phrase-act">${speakerBtn(it, false)}<button type="button" class="mi-btn mi-btn--secondary text-button" data-show="${i}" aria-label="Show to someone: ${esc(it.en)}">Show to someone</button></div></li>`;
+    };
+    const block = (keys) => `<ul class="mi-phrases">${phraseItems(keys).map(row).join("")}</ul>`;
+    app.innerHTML = `<button class="mi-link text-button" id="back">${ICON.back}Back</button>
+      <h1 class="text-title">${esc(p.title)}</h1>${p.hear ? `<h2 class="text-heading">You say</h2>` : ""}${block(p.say)}
+      ${p.hear ? `<h2 class="text-heading">They might say</h2>${block(p.hear)}` : ""}`;
+    backBtn("phrasebook");
+    app.querySelectorAll("[data-show]").forEach((b) => b.onclick = () => showPhrase(list[+b.dataset.show]));
+    list.forEach(async (it, i) => {
+      const a = audioFor(it), note = app.querySelector(`[data-net="${i}"]`);
+      if (!a || !note) return;
+      const path = new URL(a.file, document.baseURI).pathname;
+      try {
+        if (navigator.serviceWorker?.controller) await fetch(a.file);
+        note.hidden = !!(await window.caches?.match(path));
+      } catch (e) { note.hidden = false; }
+    });
+  }
+  let showEl = null;
+  function showPhrase(it) {
+    const d = showEl = document.createElement("dialog");
+    d.className = "mi-show";
+    d.setAttribute("aria-label", "Show to someone");
+    d.innerHTML = `<p class="mi-show-ig mi-ig" lang="ig">${esc(it.ig)}</p><p class="text-body mi-muted">${esc(it.en)}</p>${it.unsure ? `<p>${flagHtml(true)}</p>` : ""}
+      <div class="mi-phrase-act">${speakerBtn(it, false)}<button type="button" class="mi-btn text-button" autofocus>Close</button></div>`;
+    d.querySelector(".mi-btn").onclick = () => d.close();
+    d.onclose = () => { stopAudio(); d.remove(); };
+    d.onkeydown = (e) => { if (e.key === "Escape") e.stopPropagation(); }; // Escape closes this, not the screen behind
+    document.body.appendChild(d);
+    d.showModal();
+  }
+
   /* ───────────── router ───────────── */
   const views = { home: viewHome, daily: viewDaily, words: viewWords, letters: viewLetters, more: viewMore };
   let curView = null;
@@ -2757,7 +2832,9 @@
     const guide = name.startsWith("guide-") && units.get(name.slice(6));
     const intro = name.startsWith("lesson-") && findLesson(name.slice(7));
     const choose = name === "choose" && places.length > 0;
-    const tab = Object.hasOwn(views, name) ? name : "home";
+    const phrases = PHRASEBOOK.find((p) => "phrases-" + p.id === name);
+    const tab = Object.hasOwn(views, name) ? name : phrases || name === "phrasebook" ? "more" : "home";
+    showEl?.remove();
     closeSheet(true);
     stopAudio();
     document.body.classList.remove("in-lesson", "results");
@@ -2770,6 +2847,8 @@
     else if (name === "units") viewUnits();
     else if (choose) viewHome(true);
     else if (guide) viewGuide(guide.id);
+    else if (name === "phrasebook") viewPhrasebook();
+    else if (phrases) viewPhrases(phrases);
     else if (intro && !intro.sec.reference && lessonUnlocked(intro.sec, intro.li)) lessonIntro(intro);
     else views[tab]();
     if (state.open) {
@@ -2843,6 +2922,6 @@
     if (!document.hidden && syncFromStorage()) onExternalSync();
   });
   window.addEventListener("pagehide", interruptListen);
-  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { tapHtml, meaningHtml, learnedItems, listenPool, planListen, startListen, listenAct, leaveRun, playClip, stopAudio, units, nextSkill, okState, typedGrade, grade, save, liveStreak, markActive, finishRun, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, buildReview, buildLesson, altType, submit, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx, dlgTf, plain, enOverlap, numVal, picOpts, picClash, PIC_CLASH, wordRank, examplesFor, learnedWords, dueWords, roundPool, buildRound, startRound, renderRoute, buildTest, startTest });
+  if (window.__mmutaDebug) Object.assign(window.__mmutaDebug, { tapHtml, meaningHtml, learnedItems, listenPool, planListen, startListen, listenAct, leaveRun, playClip, stopAudio, units, nextSkill, okState, typedGrade, grade, save, liveStreak, markActive, finishRun, strictKey, looseKey, levelsFor, findPattern, unitNodes, nodeQueue, buildReview, buildLesson, altType, submit, startNode, nodeState, okListenTap, okListenMc, okBankEn, enToks, igToks, dialoguesFor, guideData, groupsFor, isSent, isSentEx, dlgTf, plain, enOverlap, numVal, picOpts, picClash, PIC_CLASH, wordRank, examplesFor, learnedWords, dueWords, roundPool, buildRound, startRound, renderRoute, buildTest, startTest, PHRASEBOOK, phraseItems });
   renderRoute();
 })();

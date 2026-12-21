@@ -556,6 +556,17 @@ test("helper phrases: each is in an item that is not unsure, and none is a lesso
   });
 });
 
+test("phrasebook: every phrase exists, no situation is empty or repeats one, unchecked ones come last", () => {
+  assert.strictEqual(new Set(dbg.PHRASEBOOK.map((p) => p.id)).size, dbg.PHRASEBOOK.length);
+  dbg.PHRASEBOOK.forEach((p) => [p.say, p.hear].filter(Boolean).forEach((keys) => {
+    assert.ok(keys.length, p.id);
+    assert.strictEqual(new Set(keys).size, keys.length, p.id + " repeats a phrase");
+    const got = dbg.phraseItems(keys);
+    assert.strictEqual(keys.filter((k) => !got.some((i) => i.ig === k)).join(" / "), "", p.id + " has unknown phrases");
+    assert.ok(got.every((it, i) => !i || !got[i - 1].unsure || it.unsure), p.id + " order");
+  }));
+});
+
 test("Got it on a helper or sentence card saves it as shown, and never changes a record", () => {
   const next = { focus() {} }, id = "intro-iam", mine = lessons.find((l) => l.id === id), twoWords = { s: 3, seen: 5, wrong: 1, last: "2026-12-01", due: "2026-12-08" };
   const saved = { xp: 10, completed: {}, words: { ["nwoke"]: twoWords, [mine.items[1].ig]: twoWords } };
