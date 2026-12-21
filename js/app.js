@@ -3973,6 +3973,8 @@
       ${p.hear ? `<h2 class="text-heading">They might say</h2>${block(p.hear)}` : ""}`;
     backBtn("phrasebook");
     app.querySelectorAll("[data-show]").forEach((b) => b.onclick = () => showPhrase(list[+b.dataset.show]));
+    const shownIt = list.find((it) => history.state?.sheet === "show:" + it.ig); // Forward or reload onto an open card
+    if (shownIt) showPhrase(shownIt);
     list.forEach(async (it, i) => {
       const a = audioFor(it), note = app.querySelector(`[data-net="${i}"]`);
       if (!a || !note) return;
@@ -3991,10 +3993,12 @@
     d.innerHTML = `<p class="mi-show-ig mi-ig" lang="ig">${esc(it.ig)}</p><p class="text-body mi-muted">${esc(it.en)}</p>${it.unsure ? `<p>${flagHtml(true)}</p>` : ""}
       <div class="mi-phrase-act">${voiceBtn(it, false)}<button type="button" class="mi-btn text-button" autofocus>Close</button></div>`;
     d.querySelector(".mi-btn").onclick = () => d.close();
-    d.onclose = () => { stopAudio(); d.remove(); };
+    d.onclose = () => { stopAudio(); d.remove(); if (String(history.state?.sheet).startsWith("show:")) backTo(); };
     d.onkeydown = (e) => { if (e.key === "Escape") e.stopPropagation(); }; // Escape closes this, not the screen behind
     document.body.appendChild(d);
     d.showModal();
+    // Its own history entry, so the phone's Back closes only the card.
+    if (history.state?.sheet !== "show:" + it.ig) { remember(); history.pushState({ ...history.state, sheet: "show:" + it.ig }, ""); }
   }
 
   /* ───────────── router ───────────── */
@@ -4096,6 +4100,7 @@
       if (!fam.leave()) return history.forward();
     }
     if (sheetTrigger && !history.state?.sheet && curView === location.hash.slice(1)) return closeSheet();
+    if (showEl?.open && !history.state?.sheet && curView === location.hash.slice(1)) return showEl.close();
     renderRoute();
   });
   document.addEventListener("click", (e) => {
